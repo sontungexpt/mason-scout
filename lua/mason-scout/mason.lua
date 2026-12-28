@@ -1,93 +1,89 @@
 local M = {}
 
-local registry = require("mason-registry")
-
----@alias MasonCategory "LSP" | "Linter" | "Formatter" | "DAP"
-
---- A Mason package entry with its install state.
----@class MasonPkg
----@field name string Package name.
----@field spec RegistryPackageSpec Underlying Mason package spec.
----@field installed boolean Whether the package is installed.
-
---- Options for `find_pkgs()`.
----@class FindPkgsOpts
----@field category? MasonCategory Restrict results to one Mason category.
----@field include_deprecated? boolean Include deprecated packages. Default: false.
-
 --- Find Mason packages matching the given languages.
 ---
 --- A package matches when it declares at least one language equal to a
 --- requested language. Packages that do not declare any language are never matched.
----@param languages string[] Language ids to match (e.g. buffer filetype).
+---@param languages string|string[] Language id(s) to match (e.g. buffer filetype).
 ---@param opts? FindPkgsOpts
----@return MasonPkg[] pkgs Flat list of matched packages.
----@return integer count Number of matched packages.
+---@return MasonPkg[] pkgs
 M.find_pkgs = function(languages, opts)
-    if next(languages) == nil then
-        return {}, 0
+    local wanted = {}
+
+    if type(languages) == "string" then
+        if languages == "" then
+            return {}
+        end
+        wanted[languages:lower()] = true
+    else
+        for i = 1, #(languages or {}) do
+            local lang = languages[i]
+            if lang and lang ~= "" then
+                wanted[lang:lower()] = true
+            end
+        end
+        if next(wanted) == nil then
+            return {}
+        end
     end
 
     local category = opts and opts.category
     local include_deprecated = opts and opts.include_deprecated or false
+    local registry = require("mason-registry")
 
-    -- Normalize languages: lowercase set for lookup (deduplicated).
-    local wanted = {}
-    for i = 1, #languages do
-        local lang = languages[i]
-        if lang ~= "" then
-            wanted[lang:lower()] = true
-        end
-    end
-
-    -- Installed-package lookup set, built exactly once per call.
     local installed = {}
-    local installed_names = registry.get_installed_package_names()
-    for i = 1, #installed_names do
-        installed[installed_names[i]] = true
+    for _, name in ipairs(registry.get_installed_package_names()) do
+        installed[name] = true
     end
 
-    -- Filter specs and collect language matches.
-    local matched, count = {}, 0
+    local matched = {}
 
     ---@type RegistryPackageSpec[]
     local specs = registry.get_all_package_specs()
     for i = 1, #specs do
         local spec = specs[i]
         local cats = spec.categories
+        if not cats or not next(cats) then
+            goto continue
+        end
+        if not include_deprecated and spec.deprecation then
+            goto continue
+        end
 
-        if cats and next(cats) and (include_deprecated or not spec.deprecation) then
-            local in_category = true
-            if category then
-                in_category = false
-                for c = 1, #cats do
-                    if cats[c] == category then
-                        in_category = true
-                        break
-                    end
+        if category then
+            local ok = false
+            for c = 1, #cats do
+                if cats[c] == category then
+                    ok = true
+                    break
                 end
             end
-
-            if in_category then
-                local pkg_langs = spec.languages
-                if pkg_langs and #pkg_langs > 0 then
-                    for j = 1, #pkg_langs do
-                        if wanted[pkg_langs[j]:lower()] then
-                            count = count + 1
-                            matched[count] = {
-                                name = spec.name,
-                                spec = spec,
-                                installed = installed[spec.name] or false,
-                            }
-                            break
-                        end
-                    end
-                end
+            if not ok then
+                goto continue
             end
         end
+
+        local pkg_langs = spec.languages
+        if not pkg_langs or #pkg_langs == 0 then
+            goto continue
+        end
+
+        for j = 1, #pkg_langs do
+            local pkg_lang = pkg_langs[j]:lower()
+            if wanted[pkg_lang] then
+                matched[#matched + 1] = {
+                    name = spec.name,
+                    spec = spec,
+                    installed = installed[spec.name] or false,
+                }
+                break
+            end
+        end
+
+        ::continue::
     end
 
-    return matched, count
+    return matched
 end
 
 --- Check whether a Mason package is installed.
@@ -97,7 +93,7 @@ M.is_installed = function(pkg_name)
     if not pkg_name or pkg_name == "" then
         return false
     end
-    return registry.is_installed(pkg_name)
+    return require("mason-registry").is_installed(pkg_name)
 end
 
 --- Install Mason packages by name.
@@ -112,6 +108,7 @@ M.install = function(pkg_names, on_done)
         pkg_names = { pkg_names }
     end
 
+    local registry = require("mason-registry")
     local logger = require("mason-scout.logger")
 
     registry.refresh(vim.schedule_wrap(function()
@@ -141,7 +138,6 @@ M.install = function(pkg_names, on_done)
                             else
                                 logger.error(("Failed to install %s: %s"):format(pkg_name, tostring(err)))
                             end
-
                             if on_done then
                                 on_done(pkg_name, success == true)
                             end
@@ -161,6 +157,7 @@ M.uninstall = function(pkg_names, on_done)
         pkg_names = { pkg_names }
     end
 
+    local registry = require("mason-registry")
     local logger = require("mason-scout.logger")
 
     for i = 1, #pkg_names do
@@ -173,7 +170,6 @@ M.uninstall = function(pkg_names, on_done)
             if on_done then on_done(pkg_name, false) end
         else
             local pkg = registry.get_package(pkg_name)
-
             if pkg:is_uninstalling() or pkg:is_installing() then
                 if on_done then on_done(pkg_name, false) end
             else
@@ -184,7 +180,6 @@ M.uninstall = function(pkg_names, on_done)
                     else
                         logger.error(("Failed to uninstall %s: %s"):format(pkg_name, tostring(err)))
                     end
-
                     if on_done then
                         on_done(pkg_name, success == true)
                     end

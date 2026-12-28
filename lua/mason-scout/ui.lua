@@ -1,21 +1,13 @@
 -- lua/mason-scout/ui.lua
 --
--- Tab-based UI for selecting missing Mason packages to install.
+-- Floating tabbed UI for browsing/selecting missing Mason packages.
 --
--- The UI is intentionally decoupled from business logic. All side effects
--- are routed through callback handlers supplied by the caller.
---
--- Public API:
---   * open_tabs(title, tab_pkgs, tab_order, initial_tab, handlers)
---
--- UI features:
---   * Recommended packages are marked with ★ and sorted first.
---   * Dedicated description preview with independent scrolling.
---   * Cached description wrapping.
---   * Responsive layout for different terminal sizes.
---   * Minimal, editor-native appearance without custom highlights.
---
--- Package-list autoscroll behavior is intentionally preserved.
+-- Design:
+--   * UI only renders state and collects input; business logic stays in callers
+--     via handlers (install/uninstall/suppress).
+--   * Recommended packages are marked with ★ and shown first.
+--   * Description preview has its own scroll state (independent from list).
+--   * Wrapped preview lines are cached per item/width.
 
 local M = {}
 
@@ -23,66 +15,68 @@ local config = require("mason-scout.config")
 
 local api = vim.api
 local fn = vim.fn
+local list_extend = table.move and function(dst, src)
+    if #src > 0 then
+        table.move(src, 1, #src, #dst + 1, dst)
+    end
+    return dst
+end or vim.list_extend
 
-local HEADER_LINES = 3
+local HEADER_LINES = 2
 local MAX_PREVIEW_ROWS = 3
 local MIN_PREVIEW_ROWS = 1
 local MAX_LIST_ROWS = 8
 
-local AUGROUP_NAME = "MasonScout_UI"
+local AUGROUP_NAME = "MasonScoutUI"
+local NS = api.nvim_create_namespace("mason-scout-ui")
 
----@class TabItem
----@field name string
----@field description string
----@field installed boolean
----@field selected boolean
----@field recommended boolean
+local HL_GROUPS = {
+    MasonScoutTabActive = { link = "PmenuSel" },
+    MasonScoutCursor = { link = "CursorLine" },
+    MasonScoutRecommended = { link = "Special" },
+}
+
+local function setup_highlights()
+    for name, opts in pairs(HL_GROUPS) do
+        opts.default = true
+        api.nvim_set_hl(0, name, opts)
+    end
+end
 
 ---@class Tab
----@field items TabItem[]
----@field total_selected integer
----@field cursor integer
----@field scroll integer
----@field haystack? table[]
-
----@class Handlers
----@field on_install_selected? fun(pkg_names: string[], on_done?: fun(pkg_name: string, success: boolean))
----@field on_uninstall? fun(pkg_names: string[], on_done?: fun(pkg_name: string, success: boolean))
+---@field items TabItem[] Rendered package rows for this category tab.
+---@field total_selected integer Count of selected (and not installed) items in this tab.
+---@field cursor integer Selected row index (1-based, within `items`).
+---@field scroll integer Top visible row index (1-based) for the package list viewport.
+---@field haystack? table[] Cached search rows ({item, text}) for case-insensitive matching.
 
 ---@class UIState
----@field tabs table<string, Tab>
----@field tab_order string[]
----@field curr_tab string
----@field single_tab boolean
----@field max_items integer
----@field total_selected integer
----@field search_pattern string
----@field search_matches integer[]
----@field search_idx integer
----@field bufnr integer
----@field winid integer
----@field width integer
----@field height integer
----@field label string
----@field handlers Handlers
----@field rows integer
----@field preview_rows integer
----@field header string
----@field divider string
----@field help string[]
----@field preview_item? TabItem
----@field preview_scroll integer
----@field preview_cache table
+---@field tabs table<string, Tab> Tabs keyed by category name.
+---@field tab_order string[] Stable tab display/switch order.
+---@field current_tab string Active tab name.
+---@field total_selected integer Total selected packages across all tabs.
+---@field search_pattern string Active lowercase search pattern (empty = no search).
+---@field search_matches integer[] Matched row indexes for the active tab.
+---@field search_idx integer Current index inside `search_matches`.
+---@field bufnr integer Scratch buffer shown in the floating window (0 when closed).
+---@field winid integer Floating window handle (0 when closed).
+---@field width integer Current window width (columns).
+---@field height integer Current window height (rows).
+---@field label string Window title/label prefix.
+---@field handlers Handlers Caller-provided callbacks for UI actions.
+---@field rows integer Visible package-list row count.
+---@field preview_rows integer Visible description-preview row count.
+---@field preview_item? TabItem Item currently owning the preview scroll position.
+---@field preview_scroll integer Top visible line index (1-based) inside preview content.
+---@field preview_cache table Weak-key cache: item -> { [width] = wrapped_lines }.
 
 ---@return UIState
 local function new_state()
     return {
         tabs = {},
         tab_order = {},
-        single_tab = false,
-        curr_tab = nil,
+        current_tab = nil,
 
-        max_items = 0,
         total_selected = 0,
 
         width = 100,
@@ -92,10 +86,6 @@ local function new_state()
 
         rows = 1,
         preview_rows = MIN_PREVIEW_ROWS,
-
-        header = "",
-        divider = "",
-        help = {},
 
         search_pattern = "",
         search_matches = {},
@@ -124,24 +114,18 @@ local render
 
 --- Check that the UI window and buffer both exist and are valid.
 ---@return boolean
-local function win_valid()
+local function is_window_valid()
     return state.winid > 0
         and api.nvim_win_is_valid(state.winid)
         and state.bufnr > 0
         and api.nvim_buf_is_valid(state.bufnr)
 end
 
---- UI section of the plugin config.
----@return Config.UI
-local function ui_cfg()
-    local cur = config.current
-    return type(cur.ui) == "table" and cur.ui or {}
-end
-
 --- Keymap table from the config.
----@return Config.UI.Mappings
+---@return table
 local function mappings()
-    local maps = ui_cfg().mappings
+    local ui = config.current.ui
+    local maps = type(ui) == "table" and ui.mappings or nil
     return type(maps) == "table" and maps or {}
 end
 
@@ -157,15 +141,15 @@ end
 --- Convert a value to a safe display string.
 ---@param value any
 ---@return string
-local function safe_str(value)
+local function to_text(value)
     return (tostring(value or ""):gsub("[\r\n\t]", " "))
 end
 
---- Truncate a string to a display width.
----@param value string
----@param width integer
+--- Truncate text to a display width, appending `…` when clipped.
+---@param value string Raw text.
+---@param width integer Max display width in cells.
 ---@return string
-local function fit(value, width)
+local function fit_text(value, width)
     if width <= 0 then
         return ""
     end
@@ -186,22 +170,23 @@ local function fit(value, width)
     return fn.strcharpart(value, 0, math.max(0, width - 1)) .. "…"
 end
 
---- Wrap a 1-based index into the range [1, n].
----@param idx integer
----@param n integer
+--- Wrap a 1-based index into `[1, n]` (used for cyclic navigation).
+---@param idx integer Candidate index.
+---@param n integer Upper bound (count).
 ---@return integer
-local function wrap(idx, n)
+local function wrap_index(idx, n)
     return ((idx - 1) % n) + 1
 end
 
---- Get the currently active tab.
+--- Return the active tab state, if any.
 ---@return Tab|nil
-local function curr_tab()
-    return state.tabs[state.curr_tab]
+local function current_tab()
+    return state.tabs[state.current_tab]
 end
 
---- Call a handler only if it is a function.
+--- Invoke a callback only when it is a function (no-op otherwise).
 ---@param handler any
+---@param ... any
 local function call_handler(handler, ...)
     if type(handler) == "function" then
         handler(...)
@@ -212,10 +197,10 @@ end
 -- Description preview
 -- ---------------------------------------------------------------------------
 
---- Take as many leading characters from a string as fit within a display width.
---- Always consumes at least one character when the input is non-empty.
----@param value string
----@param max_width integer
+--- Split text at a display-width boundary (Unicode-safe).
+--- Always consumes at least one character for non-empty input.
+---@param value string Input text.
+---@param max_width integer Max display width for the head chunk.
 ---@return string head
 ---@return string tail
 local function take_width(value, max_width)
@@ -247,10 +232,10 @@ local function take_width(value, max_width)
         fn.strcharpart(value, used)
 end
 
---- Split an oversized word into display-width-safe chunks.
----@param word string
----@param width integer
----@param output string[]
+--- Break a long token into width-safe chunks and append them to `output`.
+---@param word string Token with no whitespace.
+---@param width integer Max display width per chunk.
+---@param output string[] Destination line list.
 local function append_long_word(word, width, output)
     while word ~= "" do
         local head, tail = take_width(word, width)
@@ -264,9 +249,9 @@ local function append_long_word(word, width, output)
     end
 end
 
---- Wrap description text while respecting Unicode display widths.
----@param description string
----@param width integer
+--- Wrap description text to display width (Unicode-safe, preserves paragraphs).
+---@param description string Raw description text.
+---@param width integer Max display width.
 ---@return string[]
 local function wrap_description(description, width)
     width = math.max(1, width)
@@ -322,9 +307,9 @@ local function wrap_description(description, width)
     return output
 end
 
---- Get cached wrapped description lines for an item.
----@param item TabItem
----@return string[]
+--- Return wrapped preview lines for an item (cached by item+width).
+---@param item TabItem Package item.
+---@return string[] lines Wrapped description lines.
 local function get_preview_lines(item)
     local width = math.max(1, state.width - 8)
     local cached = state.preview_cache[item]
@@ -374,10 +359,10 @@ local function build_preview(item)
     return lines
 end
 
---- Scroll the description preview without affecting the package list.
----@param delta integer
+--- Scroll preview content by `delta` lines (list cursor/scroll unchanged).
+---@param delta integer Positive scrolls down, negative scrolls up.
 local function scroll_preview(delta)
-    local tab = curr_tab()
+    local tab = current_tab()
 
     if not tab then
         return
@@ -413,10 +398,10 @@ end
 -- Layout
 -- ---------------------------------------------------------------------------
 
---- Build compact keymap help lines.
----@param width integer
----@param tab_name string|nil
----@return string[]
+--- Build wrapped footer help text from configured key mappings.
+---@param width integer Available window width.
+---@param tab_name string|nil Active tab/category name for suppress hint.
+---@return string[] lines
 local function build_help(width, tab_name)
     local maps = mappings()
 
@@ -428,7 +413,7 @@ local function build_help(width, tab_name)
         maps.uninstall .. ": Uninstall",
         maps.close .. ": Close",
         maps.search .. ": Search",
-        maps.suppress .. ": Never suggest " .. safe_str(tab_name or "category"),
+        maps.suppress .. ": Never suggest " .. to_text(tab_name or "category"),
         maps.mason .. ": Mason UI",
         maps.preview_scroll_down .. "/" .. maps.preview_scroll_up .. ": Scroll preview",
     }
@@ -445,7 +430,7 @@ local function build_help(width, tab_name)
         if current ~= ""
             and fn.strdisplaywidth(candidate) > width - 2
         then
-            lines[#lines + 1] = fit(current, width)
+            lines[#lines + 1] = fit_text(current, width)
             current = "  " .. chunk
         else
             current = candidate
@@ -453,39 +438,31 @@ local function build_help(width, tab_name)
     end
 
     if current ~= "" then
-        lines[#lines + 1] = fit(current, width)
+        lines[#lines + 1] = fit_text(current, width)
     end
 
     return lines
 end
 
---- Compute window dimensions, header, divider, preview, and help lines.
---- Called only when opening or resizing the window.
-local function compute_layout()
+--- Recompute window size and list/preview row counts for current terminal.
+---@param max_items integer Largest item count across tabs.
+local function compute_layout(max_items)
     local max_width = math.max(20, vim.o.columns - 6)
-    local configured_width = tonumber(ui_cfg().width) or 100
+    local configured_width = tonumber(config.current.ui.width) or 100
 
     state.width = clamp(configured_width, 20, max_width)
-    state.divider = string.rep("─", state.width)
-    state.header = fit(safe_str(state.label), state.width)
-    state.help = build_help(state.width, state.curr_tab)
 
+    local help = build_help(state.width, state.current_tab)
     local available_height = math.max(1, vim.o.lines - 4)
 
-    -- Header + preview dividers + summary + footer divider + help.
-    local fixed_rows = HEADER_LINES + 4 + #state.help
+    -- Header + preview dividers + help.
+    local fixed_rows = HEADER_LINES + 2 + #help
 
-    local available_content = math.max(
-        2,
-        available_height - fixed_rows
-    )
+    local available_content = math.max(2, available_height - fixed_rows)
 
     state.preview_rows = math.min(
         MAX_PREVIEW_ROWS,
-        math.max(
-            MIN_PREVIEW_ROWS,
-            math.floor(available_content * 0.4)
-        )
+        math.max(MIN_PREVIEW_ROWS, math.floor(available_content * 0.4))
     )
 
     state.preview_rows = math.min(
@@ -499,7 +476,7 @@ local function compute_layout()
     )
 
     local desired_list_rows = math.min(
-        math.max(state.max_items, 3),
+        math.max(max_items, 3),
         MAX_LIST_ROWS
     )
 
@@ -514,9 +491,17 @@ local function compute_layout()
     )
 end
 
---- Build the nvim_open_win configuration.
----@return table
-local function win_config()
+local function window_footer(selected, count, total_all)
+    local text = (" Selected: %d/%d "):format(selected or 0, count or 0)
+    if #state.tab_order > 1 then
+        text = (" Selected: %d/%d  Total: %d "):format(selected or 0, count or 0, total_all or 0)
+    end
+    return { { text, "Comment" } }
+end
+
+--- Build centered floating-window config for `nvim_open_win()`.
+---@return vim.api.keyset.win_config
+local function window_config()
     return {
         relative = "editor",
         width = state.width,
@@ -524,101 +509,77 @@ local function win_config()
         col = math.floor((vim.o.columns - state.width) / 2),
         row = math.floor((vim.o.lines - state.height) / 2),
         style = "minimal",
-        border = ui_cfg().border or "rounded",
+        border = config.current.ui.border or "rounded",
+        title = { { " " .. to_text(state.label) .. " ", "FloatTitle" } },
+        title_pos = "center",
+        footer = window_footer(0, 0, 0),
+        footer_pos = "right",
     }
+end
+
+local function hl_line(line, group)
+    api.nvim_buf_set_extmark(state.bufnr, NS, line, 0, {
+        end_line = line + 1,
+        hl_group = group,
+        hl_eol = true,
+    })
+end
+
+local function hl_range(line, col_start, col_end, group)
+    api.nvim_buf_set_extmark(state.bufnr, NS, line, col_start, {
+        end_col = col_end,
+        hl_group = group,
+    })
 end
 
 -- ---------------------------------------------------------------------------
 -- Rendering
 -- ---------------------------------------------------------------------------
 
---- Render a single package row.
----@param active boolean
----@param item TabItem
+--- Render one package row (cursor, marker, recommendation, name).
+---@param active boolean True when row is under the cursor.
+---@param item TabItem Package row data.
 ---@return string
 local function render_row(active, item)
-    local marker
-
-    if item.installed then
-        marker = "[✓]"
-    elseif item.selected then
-        marker = "[x]"
-    else
-        marker = "[ ]"
-    end
-
-    local prefix = active and "›" or " "
-    local recommendation = item.recommended and "★" or " "
-
-    return fit(
-        ("  %s  %s  %s  %s"):format(
-            prefix,
-            marker,
-            recommendation,
-            safe_str(item.name)
-        ),
+    local marker = item.installed and "[✓]" or (item.selected and "[x]" or "[ ]")
+    local star = item.recommended and " ★" or ""
+    return fit_text(
+        ("  %s %s %s%s"):format(active and "›" or " ", marker, to_text(item.name), star),
         state.width
     )
 end
 
---- Build the tab bar.
+--- Render tab bar (or single-tab label), centered.
 ---@return string
 local function tab_bar()
-    if state.single_tab then
-        return fit("  " .. state.curr_tab, state.width)
-    end
-
-    local parts = {}
-
-    for i = 1, #state.tab_order do
-        local name = state.tab_order[i]
-        local label = i .. " " .. name
-
-        if name == state.curr_tab then
-            parts[#parts + 1] = "[" .. label .. "]"
-        else
-            parts[#parts + 1] = label
+    local text
+    if #state.tab_order == 1 then
+        text = state.current_tab
+    else
+        local parts = {}
+        for i = 1, #state.tab_order do
+            local name = state.tab_order[i]
+            local label = i .. " " .. name
+            parts[#parts + 1] = (name == state.current_tab) and ("[" .. label .. "]") or label
         end
+        text = table.concat(parts, "     ")
     end
 
-    return fit(
-        "  " .. table.concat(parts, "     "),
-        state.width
-    )
-end
-
---- Append the description preview panel.
----@param lines string[]
----@param item TabItem
-local function append_preview(lines, item)
-    local preview = build_preview(item)
-    local first = state.preview_scroll
-
-    -- First divider.
-    lines[#lines + 1] = state.divider
-
-    -- Description body only.
-    for i = first, first + state.preview_rows - 1 do
-        local content = preview[i]
-
-        lines[#lines + 1] = content
-            and fit("  " .. content, state.width)
-            or ""
+    local pad = math.floor((state.width - fn.strdisplaywidth(text)) / 2)
+    if pad > 0 then
+        text = string.rep(" ", pad) .. text
     end
-
-    -- Second divider.
-    lines[#lines + 1] = state.divider
+    return fit_text(text, state.width)
 end
 
---- Render the current tab.
---- Package-list autoscroll is intentionally kept independent of the preview.
+--- Render full UI (header, tabs, list, preview, summary, help) into the buffer.
+--- List scrolling and preview scrolling are intentionally independent.
 render = function()
-    if not win_valid() then
+    if not is_window_valid() then
         return
     end
 
-    local tab = curr_tab()
-
+    local tab = current_tab()
     if not tab then
         return
     end
@@ -628,10 +589,8 @@ render = function()
     local bufnr = state.bufnr
     local item_count = #items
 
-    -- Clamp cursor to valid range for the current tab.
-    tab.cursor = clamp(tab.cursor, 1, item_count)
+    tab.cursor = clamp(tab.cursor, 1, math.max(1, item_count))
 
-    -- Keep the cursor visible *before* building lines.
     if tab.cursor < tab.scroll then
         tab.scroll = tab.cursor
     elseif tab.cursor > tab.scroll + rows - 1 then
@@ -639,66 +598,102 @@ render = function()
     end
     tab.scroll = clamp(tab.scroll, 1, math.max(1, item_count - rows + 1))
 
-    local lines = {
-        state.header,
-        tab_bar(),
-        "",
-    }
+    local divider = string.rep("─", state.width)
+    local help = build_help(state.width, state.current_tab)
+    pcall(api.nvim_win_set_config, state.winid, {
+        footer = window_footer(tab.total_selected, item_count, state.total_selected),
+        footer_pos = "right",
+    })
 
-    -- Package list.
-    local last = math.min(
-        tab.scroll + rows - 1,
-        item_count
-    )
+    local lines = { tab_bar(), "" }
 
+    local last = math.min(tab.scroll + rows - 1, item_count)
     for i = tab.scroll, last do
-        lines[#lines + 1] = render_row(
-            i == tab.cursor,
-            items[i]
-        )
+        lines[#lines + 1] = render_row(i == tab.cursor, items[i])
     end
-
-    -- Keep the list area fixed so the footer and preview never jump.
     for _ = 1, rows - (last - tab.scroll + 1) do
         lines[#lines + 1] = ""
     end
 
-    -- Description preview.
+    local preview_start = #lines
     local selected_item = items[tab.cursor]
-
+    lines[#lines + 1] = divider
     if selected_item then
-        append_preview(lines, selected_item)
+        local preview = build_preview(selected_item)
+        local first = state.preview_scroll
+        for i = first, first + state.preview_rows - 1 do
+            local content = preview[i]
+            lines[#lines + 1] = content and fit_text("  " .. content, state.width) or ""
+        end
     else
-        lines[#lines + 1] = state.divider
         lines[#lines + 1] = "  No package selected."
         for _ = 1, state.preview_rows - 1 do
             lines[#lines + 1] = ""
         end
-        lines[#lines + 1] = state.divider
     end
+    lines[#lines + 1] = divider
 
-    -- Selection summary.
-    local summary = "  "
-        .. tab.total_selected
-        .. " of "
-        .. item_count
-        .. " selected"
-
-    if not state.single_tab then
-        summary = summary
-            .. "    ·    "
-            .. state.total_selected
-            .. " selected across all tabs"
-    end
-
-    lines[#lines + 1] = fit(summary, state.width)
-    lines[#lines + 1] = state.divider
-
-    vim.list_extend(lines, state.help)
+    local help_start = #lines -- 0-based index for first help line
+    list_extend(lines, help)
 
     vim.bo[bufnr].modifiable = true
     api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
     vim.bo[bufnr].modifiable = false
+
+    api.nvim_buf_clear_namespace(bufnr, NS, 0, -1)
+
+    -- Tab bar: highlight active tab.
+    if #state.tab_order == 1 then
+        hl_line(0, "MasonScoutTabActive")
+    else
+        hl_line(0, "Comment")
+        local tab_line = lines[1] or ""
+        for i = 1, #state.tab_order do
+            local name = state.tab_order[i]
+            if name == state.current_tab then
+                local label = "[" .. i .. " " .. name .. "]"
+                local col = tab_line:find(label, 1, true)
+                if col then
+                    hl_range(0, col - 1, col - 1 + #label, "MasonScoutTabActive")
+                end
+                break
+            end
+        end
+    end
+
+    -- Package rows.
+    for i = tab.scroll, last do
+        local line_idx = HEADER_LINES + (i - tab.scroll) -- 0-based
+        local line = lines[line_idx + 1] or ""
+
+        if i == tab.cursor then
+            hl_line(line_idx, "MasonScoutCursor")
+        end
+
+        local installed_at = line:find("[✓]", 1, true)
+        if installed_at then
+            hl_range(line_idx, installed_at - 1, installed_at - 1 + #"[✓]", "String")
+        end
+
+        local selected_at = line:find("[x]", 1, true)
+        if selected_at then
+            hl_range(line_idx, selected_at - 1, selected_at - 1 + #"[x]", "WarningMsg")
+        end
+
+        local star_at = line:find("★", 1, true)
+        if star_at then
+            hl_range(line_idx, star_at - 1, star_at - 1 + #"★", "MasonScoutRecommended")
+        end
+    end
+
+    -- Preview dividers.
+    hl_line(preview_start, "WinSeparator")
+    hl_line(preview_start + state.preview_rows + 1, "WinSeparator")
+
+    -- Footer/help.
+    for i = help_start, #lines - 1 do
+        hl_line(i, "Comment")
+    end
 
     api.nvim_win_set_cursor(state.winid, { HEADER_LINES + (tab.cursor - tab.scroll + 1), 0 })
 end
@@ -707,38 +702,26 @@ end
 -- Lifecycle
 -- ---------------------------------------------------------------------------
 
---- Close the UI window, delete its buffer, remove autocmds, and reset state.
-local function close_view()
+--- Close UI window/buffer, clear autocmds, and reset module state.
+local function close_ui()
     pcall(api.nvim_del_augroup_by_name, AUGROUP_NAME)
-
-    local win = state.winid
-    local buf = state.bufnr
-
+    local win, buf = state.winid, state.bufnr
     state = new_state()
-
-    if win > 0 and api.nvim_win_is_valid(win) then
-        pcall(api.nvim_win_close, win, true)
-    end
-
-    if buf > 0 and api.nvim_buf_is_valid(buf) then
-        pcall(api.nvim_buf_delete, buf, { force = true })
-    end
+    if win > 0 and api.nvim_win_is_valid(win) then pcall(api.nvim_win_close, win, true) end
+    if buf > 0 and api.nvim_buf_is_valid(buf) then pcall(api.nvim_buf_delete, buf, { force = true }) end
 end
 
---- Handle VimResized events.
-local function resize()
+--- Handle terminal resize: recompute layout and rerender.
+local function on_resize()
     vim.schedule(function()
-        if not win_valid() then
-            return
+        if not is_window_valid() then return end
+        local max_items = 0
+        for i = 1, #state.tab_order do
+            local tab = state.tabs[state.tab_order[i]]
+            if tab and #tab.items > max_items then max_items = #tab.items end
         end
-
-        compute_layout()
-
-        api.nvim_win_set_config(
-            state.winid,
-            win_config()
-        )
-
+        compute_layout(max_items)
+        api.nvim_win_set_config(state.winid, window_config())
         render()
     end)
 end
@@ -751,7 +734,7 @@ end
 ---@param tab Tab
 ---@param pattern string
 ---@return integer[]
-local function compute_matches(tab, pattern)
+local function find_matches(tab, pattern)
     local items = tab.items
 
     if pattern == "" or #items == 0 then
@@ -788,7 +771,7 @@ local function compute_matches(tab, pattern)
 end
 
 --- Reset all search state.
-local function reset_search()
+local function reset_search_state()
     state.search_pattern = ""
     state.search_matches = {}
     state.search_idx = 0
@@ -799,7 +782,7 @@ end
 ---@param pattern string
 local function apply_search(tab, pattern)
     state.search_pattern = pattern
-    state.search_matches = compute_matches(tab, pattern)
+    state.search_matches = find_matches(tab, pattern)
     state.search_idx = 0
 
     if #state.search_matches > 0 then
@@ -811,7 +794,7 @@ end
 --- Start a fuzzy search.
 ---@param pattern string
 local function start_search(pattern)
-    local tab = curr_tab()
+    local tab = current_tab()
 
     if not tab then
         return
@@ -821,17 +804,17 @@ local function start_search(pattern)
     render()
 end
 
---- Jump to the next or previous search match.
----@param step integer
+--- Move cursor to next/previous search match.
+---@param step integer 1 for next, -1 for previous.
 local function jump_match(step)
-    local tab = curr_tab()
+    local tab = current_tab()
     local count = #state.search_matches
 
     if not tab or count == 0 then
         return
     end
 
-    state.search_idx = wrap(
+    state.search_idx = wrap_index(
         state.search_idx + step,
         count
     )
@@ -843,17 +826,17 @@ end
 
 --- Clear the current search.
 local function clear_search()
-    reset_search()
+    reset_search_state()
     render()
 end
 
---- Prompt for a search pattern.
-local function prompt_search()
+--- Prompt user for a search pattern (vim.ui.input / Telescope picker).
+local function open_search_prompt()
     vim.ui.input({
         prompt = "Search: ",
         default = "",
     }, function(input)
-        if input == nil or not win_valid() then
+        if input == nil or not is_window_valid() then
             return
         end
 
@@ -874,17 +857,17 @@ end
 -- ---------------------------------------------------------------------------
 
 --- Never suggest the current category again.
-local function suppress()
+local function suppress_current_category()
     local handler = state.handlers.on_suppress
 
-    close_view()
-    call_handler(handler, state.curr_tab)
+    close_ui()
+    call_handler(handler, state.current_tab)
 end
 
 --- Move the package cursor up or down.
 ---@param delta integer
-local function move(delta)
-    local tab = curr_tab()
+local function move_cursor(delta)
+    local tab = current_tab()
 
     if not tab then
         return
@@ -896,7 +879,7 @@ local function move(delta)
         return
     end
 
-    tab.cursor = wrap(tab.cursor + delta, count)
+    tab.cursor = wrap_index(tab.cursor + delta, count)
     render()
 end
 
@@ -919,47 +902,28 @@ local function set_item_selected(tab, item, value)
     return true
 end
 
---- Toggle selection on the current package.
-local function toggle_cursor_item_selected()
-    local tab = curr_tab()
-
-    if not tab then
-        return
-    end
-
-    local item = tab.items[tab.cursor]
-
-    if item and set_item_selected(tab, item, not item.selected) then
-        render()
-    end
+--- Toggle selection of the current item.
+local function toggle_selected_item()
+    local tab = current_tab()
+    local item = tab and tab.items[tab.cursor]
+    if item and set_item_selected(tab, item, not item.selected) then render() end
 end
 
---- Select or deselect every package in the current tab.
+--- Select/deselect all selectable items in the current tab.
 ---@param value boolean
-local function set_all_items_selected(value)
-    local tab = curr_tab()
-
-    if not tab then
-        return
-    end
-
+local function set_all_selected(value)
+    local tab = current_tab()
+    if not tab then return end
     local changed = false
-
     for i = 1, #tab.items do
-        if set_item_selected(tab, tab.items[i], value) then
-            changed = true
-        end
+        if set_item_selected(tab, tab.items[i], value) then changed = true end
     end
-
-    if changed then
-        render()
-    end
+    if changed then render() end
 end
 
---- Uninstall the currently selected package if it is installed.
---- Update every occurrence of the package across all tabs after success.
-local function uninstall_cursor_item()
-    local tab = curr_tab()
+--- Uninstall the current item (if installed) via handler, then sync UI state.
+local function uninstall_current_item()
+    local tab = current_tab()
 
     if not tab then
         return
@@ -985,54 +949,49 @@ local function uninstall_cursor_item()
         end
 
         local total_selected = 0
-
-        -- Synchronize every occurrence across all tabs.
-        for _, current_tab in pairs(state.tabs) do
-            local selected_count = 0
-
-            for i = 1, #current_tab.items do
-                local current_item = current_tab.items[i]
-
-                if current_item.name == pkg_name then
-                    current_item.installed = false
-                    current_item.selected = false
+        for i = 1, #state.tab_order do
+            local tab_state = state.tabs[state.tab_order[i]]
+            if tab_state then
+                local selected_count = 0
+                local items = tab_state.items
+                for j = 1, #items do
+                    local current_item = items[j]
+                    if current_item.name == pkg_name then
+                        current_item.installed = false
+                        current_item.selected = false
+                    end
+                    if current_item.selected and not current_item.installed then
+                        selected_count = selected_count + 1
+                    end
                 end
-
-                if current_item.selected and not current_item.installed then
-                    selected_count = selected_count + 1
-                end
+                tab_state.total_selected = selected_count
+                total_selected = total_selected + selected_count
             end
-
-            current_tab.total_selected = selected_count
-            total_selected = total_selected + selected_count
         end
-
         state.total_selected = total_selected
 
         render()
     end)
 end
 
---- Install all selected packages across tabs.
+--- Collect selected packages across tabs, close UI, and call install handler.
 local function install_selected()
     if state.total_selected == 0 then
-        close_view()
+        close_ui()
         return
     end
-
     local pkgs = {}
-
-    for _, tab in pairs(state.tabs) do
-        for _, item in ipairs(tab.items) do
-            if item.selected then
-                pkgs[#pkgs + 1] = item.name
+    for i = 1, #state.tab_order do
+        local tab = state.tabs[state.tab_order[i]]
+        local items = tab and tab.items
+        if items then
+            for j = 1, #items do
+                if items[j].selected then pkgs[#pkgs + 1] = items[j].name end
             end
         end
     end
-
-    local handler = state.handlers.on_install_selected
-
-    close_view()
+    local handler = state.handlers.on_install
+    close_ui()
     call_handler(handler, pkgs)
 end
 
@@ -1041,13 +1000,13 @@ end
 local function switch_tab(index)
     local name = state.tab_order[index]
 
-    if not name or name == state.curr_tab then
+    if not name or name == state.current_tab then
         return
     end
 
-    state.curr_tab = name
+    state.current_tab = name
 
-    local tab = curr_tab()
+    local tab = current_tab()
 
     if not tab then
         return
@@ -1056,7 +1015,7 @@ local function switch_tab(index)
     if state.search_pattern ~= "" then
         apply_search(tab, state.search_pattern)
     else
-        reset_search()
+        reset_search_state()
     end
 
     tab.cursor = clamp(tab.cursor, 1, #tab.items)
@@ -1069,9 +1028,9 @@ local function switch_tab(index)
     render()
 end
 
---- Close the scout UI and open Mason's package manager UI.
+--- Close MasonScout UI and open Mason's UI.
 local function open_mason_ui()
-    close_view()
+    close_ui()
     require("mason.ui").open()
 end
 
@@ -1079,102 +1038,78 @@ end
 -- Mappings / autocmds
 -- ---------------------------------------------------------------------------
 
---- Register buffer-local keymaps.
+--- Register buffer-local keymaps for navigation/actions/search/tab switching.
 local function setup_mappings()
     local maps = mappings()
     local buf = state.bufnr
 
-    local function bind(key, rhs, description)
-        if not key or key == "" then
-            return
-        end
-        vim.keymap.set("n", key, rhs, {
-            buffer = buf,
-            silent = true,
-            nowait = true,
-            desc = "MasonScout: " .. description,
-        })
+    local function bind(key, rhs, desc)
+        if not key or key == "" or rhs == nil then return end
+        vim.keymap.set("n", key, rhs, { buffer = buf, silent = true, nowait = true, desc = "MasonScout: " .. desc })
     end
 
-    -- Block keys that would leave normal mode.
     for _, key in ipairs({
-        "i", "a", "A", "I", "o", "O",
-        "s", "S", "c", "C", "gi",
+        "i", "a", "A", "I", "o", "O", "s", "S", "c", "C", "gi",
         "v", "V", "<C-v>",
+        "<C-e>", "<C-y>", "<C-d>", "<C-u>", "<C-f>", "<C-b>",
+        "zz", "zt", "zb", "<PageUp>", "<PageDown>",
     }) do
-        bind(key, "<Nop>", "block input mode")
+        bind(key, "<Nop>", "block buffer scroll/input")
     end
 
-    -- Package navigation.
-    bind("<Up>", function()
-        move(-1)
-    end, "move cursor up")
+    local function map_up() move_cursor(-1) end
+    local function map_down() move_cursor(1) end
+    local function map_reset() set_all_selected(false) end
+    local function map_preview_down() scroll_preview(state.preview_rows) end
+    local function map_preview_up() scroll_preview(-state.preview_rows) end
+    local function map_next_match() jump_match(1) end
+    local function map_prev_match() jump_match(-1) end
 
-    bind("<Down>", function()
-        move(1)
-    end, "move cursor down")
+    local binds = {
+        { "<Up>", map_up, "move cursor up" },
+        { "<Down>", map_down, "move cursor down" },
+        { "<ScrollWheelUp>", map_up, "move cursor up" },
+        { "<ScrollWheelDown>", map_down, "move cursor down" },
+        { "<S-ScrollWheelUp>", map_preview_up, "scroll description up" },
+        { "<S-ScrollWheelDown>", map_preview_down, "scroll description down" },
+        { "<ScrollWheelLeft>", "<Nop>", "block horizontal scroll" },
+        { "<ScrollWheelRight>", "<Nop>", "block horizontal scroll" },
+        { maps.up, map_up, "move cursor up" },
+        { maps.down, map_down, "move cursor down" },
+        { maps.toggle, toggle_selected_item, "toggle selection" },
+        { maps.reset, map_reset, "reset selection" },
+        { maps.install_selected, install_selected, "install selected" },
+        { maps.uninstall, uninstall_current_item, "uninstall package" },
+        { maps.close, close_ui, "close" },
+        { maps.suppress, suppress_current_category, "never suggest this category" },
+        { maps.mason, open_mason_ui, "open Mason UI" },
+        { maps.preview_scroll_down, map_preview_down, "scroll description down" },
+        { maps.preview_scroll_up, map_preview_up, "scroll description up" },
+        { maps.search, open_search_prompt, "search items" },
+        { maps.next_match, map_next_match, "next search match" },
+        { maps.prev_match, map_prev_match, "previous search match" },
+        { maps.clear_search, clear_search, "clear search" },
+    }
+    for i = 1, #binds do
+        local b = binds[i]
+        bind(b[1], b[2], b[3])
+    end
 
-    bind(maps.up, function()
-        move(-1)
-    end, "move cursor up")
-
-    bind(maps.down, function()
-        move(1)
-    end, "move cursor down")
-
-    -- Package actions.
-    bind(maps.toggle, toggle_cursor_item_selected, "toggle selection")
-
-    bind(maps.reset, function()
-        set_all_items_selected(false)
-    end, "reset selection")
-
-    bind(maps.install_selected, install_selected, "install selected")
-    bind(maps.uninstall, uninstall_cursor_item, "uninstall package")
-    bind(maps.close, close_view, "close")
-    bind(maps.suppress, suppress, "never suggest this category")
-    bind(maps.mason, open_mason_ui, "open Mason UI")
-
-    -- Description preview navigation.
-    bind(maps.preview_scroll_down, function()
-        scroll_preview(state.preview_rows)
-    end, "scroll description down")
-
-    bind(maps.preview_scroll_up, function()
-        scroll_preview(-state.preview_rows)
-    end, "scroll description up")
-
-    -- Search.
-    bind(maps.search, prompt_search, "search items")
-
-    bind(maps.next_match, function()
-        jump_match(1)
-    end, "next search match")
-
-    bind(maps.prev_match, function()
-        jump_match(-1)
-    end, "previous search match")
-
-    bind(maps.clear_search, clear_search, "clear search")
-
-    -- Tab switching.
-    if not state.single_tab then
+    if #state.tab_order ~= 1 then
         for i = 1, #state.tab_order do
-            bind(tostring(i), function()
-                switch_tab(i)
-            end, "switch to tab " .. i)
+            bind(tostring(i), function() switch_tab(i) end, "switch to tab " .. i)
         end
     end
 end
 
---- Register window autocmds.
-local function register_autocmds()
+--- Register window-local autocmds (resize/close cleanup).
+local function setup_autocmds()
     local group = api.nvim_create_augroup(AUGROUP_NAME, { clear = true })
     local winid = state.winid
 
     api.nvim_create_autocmd("VimResized", {
         group = group,
-        callback = resize,
+        callback = on_resize,
     })
 
     api.nvim_create_autocmd("WinClosed", {
@@ -1183,7 +1118,7 @@ local function register_autocmds()
         once = true,
         callback = vim.schedule_wrap(function()
             if state.winid == winid then
-                close_view()
+                close_ui()
             end
         end),
     })
@@ -1193,70 +1128,58 @@ end
 -- Window creation
 -- ---------------------------------------------------------------------------
 
---- Open the UI window with grouped tabs.
----@param label string
----@param tabs table<string, Tab>
----@param tab_order string[]
----@param single_tab boolean|nil
----@param initial_tab string|nil
----@param handlers Handlers|nil
-local function open_window(
-    label,
-    tabs,
-    tab_order,
-    single_tab,
-    initial_tab,
-    handlers
-)
-    close_view()
+--- Create/reset UI state and open the floating window for prepared tabs.
+---@param label string Window label.
+---@param tabs table<string, Tab> Prepared tabs keyed by name.
+---@param tab_order string[] Tab display order.
+---@param initial_tab? string Preferred initial tab name.
+---@param handlers? Handlers Caller callbacks.
+local function open_window(label, tabs, tab_order, initial_tab, handlers)
+    close_ui()
 
-    state.single_tab = single_tab or false
-    state.label = safe_str(label)
+    state.label = to_text(label)
     state.handlers = type(handlers) == "table" and handlers or {}
     state.tabs = tabs
     state.tab_order = tab_order
+    state.current_tab = (initial_tab and tabs[initial_tab]) and initial_tab or tab_order[1]
 
-    state.curr_tab = (initial_tab and tabs[initial_tab])
-        and initial_tab
-        or tab_order[1]
-
+    local max_items = 0
     for i = 1, #tab_order do
         local tab = tabs[tab_order[i]]
-
         if tab then
-            state.max_items = math.max(
-                state.max_items,
-                #tab.items
-            )
-
-            state.total_selected = state.total_selected
-                + tab.total_selected
+            if #tab.items > max_items then
+                max_items = #tab.items
+            end
+            state.total_selected = state.total_selected + tab.total_selected
         end
     end
 
-    compute_layout()
+    compute_layout(max_items)
 
     state.bufnr = api.nvim_create_buf(false, true)
 
-    vim.bo[state.bufnr].bufhidden = "wipe"
-    vim.bo[state.bufnr].modifiable = false
-    vim.bo[state.bufnr].filetype = "mason-scout"
+    local bo = vim.bo[state.bufnr]
+    bo.buftype = "nofile"
+    bo.bufhidden = "wipe"
+    bo.swapfile = false
+    bo.modifiable = false
+    bo.filetype = "mason-scout"
 
-    state.winid = api.nvim_open_win(
-        state.bufnr,
-        true,
-        win_config()
-    )
+    setup_highlights()
 
-    vim.wo[state.winid].wrap = false
-    vim.wo[state.winid].number = false
-    vim.wo[state.winid].relativenumber = false
-    vim.wo[state.winid].cursorline = false
-    vim.wo[state.winid].signcolumn = "no"
-    vim.wo[state.winid].foldcolumn = "0"
+    state.winid = api.nvim_open_win(state.bufnr, true, window_config())
+
+    local wo = vim.wo[state.winid]
+    wo.wrap = false
+    wo.number = false
+    wo.relativenumber = false
+    wo.cursorline = false
+    wo.signcolumn = "no"
+    wo.foldcolumn = "0"
+    wo.scrolloff = 0
 
     setup_mappings()
-    register_autocmds()
+    setup_autocmds()
     render()
 end
 
@@ -1264,71 +1187,45 @@ end
 -- Public API
 -- ---------------------------------------------------------------------------
 
---- Build an internal Tab from plain package data.
---- Recommended packages are placed first while preserving relative order.
+--- Build a Tab from raw package items (dedupe by name, recommended first).
 ---@param pkgs TabItem[]
 ---@return Tab
 local function build_tab(pkgs)
-    local tab = {
-        items = {},
-        total_selected = 0,
-        cursor = 1,
-        scroll = 1,
-    }
-
+    local items, recommended, regular = {}, {}, {}
     local seen = {}
-    local recommended_items = {}
-    local regular_items = {}
-    local selected_count = 0
+    local total_selected = 0
 
     for i = 1, #pkgs do
         local pkg = pkgs[i]
-
-        if type(pkg) == "table" then
-            local name = pkg.name
-
-            if type(name) == "string" and not seen[name] then
-                seen[name] = true
-
-                local installed = pkg.installed == true
-                local selected = pkg.selected == true
-                local recommended = pkg.recommended == true
-
-                local item = {
-                    name = name,
-                    description = safe_str(pkg.description or name),
-                    installed = installed,
-                    recommended = recommended,
-                    selected = selected,
-                }
-
-                local target = recommended
-                    and recommended_items
-                    or regular_items
-
-                target[#target + 1] = item
-
-                if selected and not installed then
-                    selected_count = selected_count + 1
-                end
+        local name = type(pkg) == "table" and pkg.name or nil
+        if type(name) == "string" and not seen[name] then
+            seen[name] = true
+            local item = {
+                name = name,
+                description = to_text(pkg.description or name),
+                installed = pkg.installed == true,
+                recommended = pkg.recommended == true,
+                selected = pkg.selected == true,
+            }
+            local target = item.recommended and recommended or regular
+            target[#target + 1] = item
+            if item.selected and not item.installed then
+                total_selected = total_selected + 1
             end
         end
     end
 
-    vim.list_extend(tab.items, recommended_items)
-    vim.list_extend(tab.items, regular_items)
-
-    tab.total_selected = selected_count
-
-    return tab
+    list_extend(items, recommended)
+    list_extend(items, regular)
+    return { items = items, total_selected = total_selected, cursor = 1, scroll = 1 }
 end
 
---- Open packages grouped into tabs by category.
----@param label string
----@param tab_pkgs table<string, TabItem[]>
----@param tab_order string[]
----@param initial_tab? string
----@param handlers Handlers?
+--- Open the package picker UI grouped by category tabs.
+---@param label string Window label/title.
+---@param tab_pkgs table<string, TabItem[]> Category -> package items.
+---@param tab_order string[] Category display order.
+---@param initial_tab? string Initial active category.
+---@param handlers? Handlers UI action callbacks.
 function M.open_tabs(label, tab_pkgs, tab_order, initial_tab, handlers)
     if type(tab_pkgs) ~= "table" or type(tab_order) ~= "table" then
         error("tab_pkgs and tab_order must be tables")
@@ -1352,14 +1249,7 @@ function M.open_tabs(label, tab_pkgs, tab_order, initial_tab, handlers)
         return
     end
 
-    open_window(
-        label,
-        grouped,
-        order,
-        false,
-        initial_tab,
-        handlers
-    )
+    open_window(label, grouped, order, initial_tab, handlers)
 end
 
 return M

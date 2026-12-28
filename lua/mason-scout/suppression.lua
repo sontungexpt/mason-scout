@@ -6,9 +6,9 @@ local DATA_DIR = vim.fn.stdpath("data") .. "/mason-scout"
 local FILE_PATH = DATA_DIR .. "/suppressed.mpack"
 
 
---- Suppressed keywords grouped by category, e.g. { LSP = { lua = true } }.
+--- Suppressed languages grouped by category, e.g. { LSP = { lua = true } }.
 ---
---- Absence of a category (or a keyword within one) means suggestions are not
+--- Absence of a category (or a language within one) means suggestions are not
 --- suppressed.
 ---@alias SuppressionState table<string, table<string, true>>
 
@@ -106,24 +106,24 @@ local function mark_dirty()
     if not autosave then
         autosave = true
         vim.api.nvim_create_autocmd("VimLeave", {
-            group = vim.api.nvim_create_augroup("mason-scout", {}),
+            group = vim.api.nvim_create_augroup("mason-scout-suppression", { clear = true }),
             callback = save,
         })
     end
 end
 
---- Validate a category-keyword pair.
+--- Validate a category and language.
 ---
 --- Raises an error (reported at the caller of suppress/unsuppress) if either
 --- argument is not a non-empty string.
 ---@param category string
----@param keyword string
-local function validate(category, keyword)
+---@param lang string
+local function validate(category, lang)
     if type(category) ~= "string" or category == "" then
         error(("mason-scout.suppress: invalid category %q"):format(tostring(category)), 3)
     end
-    if type(keyword) ~= "string" or keyword == "" then
-        error(("mason-scout.suppress: invalid keyword %q"):format(tostring(keyword)), 3)
+    if type(lang) ~= "string" or lang == "" then
+        error(("mason-scout.suppress: invalid lang %q"):format(tostring(lang)), 3)
     end
 end
 
@@ -145,51 +145,51 @@ M.state = function()
     })
 end
 
---- Check whether a category-keyword pair is suppressed.
+--- Check whether a category/language pair is suppressed.
 ---
 --- Invalid input (nil, non-string, empty) returns ``false`` without raising an
 --- error: such pairs can never be stored, so the lookup simply finds nothing.
 ---@param category string category name
----@param keyword string language keyword
+---@param lang string language (e.g. "lua", "python")
 ---@return boolean true if suppressed
-M.is_suppressed = function(category, keyword)
+M.is_suppressed = function(category, lang)
     local set = state_or_load()[category]
-    return set ~= nil and set[keyword] == true
+    return set ~= nil and set[lang] == true
 end
 
---- Suppress automatic suggestions for a category-keyword pair.
+--- Suppress automatic suggestions for a category/language pair.
 ---
 --- Calling this on an already-suppressed pair is a no-op (aside from
 --- re-validating the inputs).
 ---@param category string category name (e.g. "LSP", "Formatter", "DAP")
----@param keyword string language keyword (e.g. "lua", "python")
-M.suppress = function(category, keyword)
-    validate(category, keyword)
+---@param lang string language (e.g. "lua", "python")
+M.suppress = function(category, lang)
+    validate(category, lang)
 
     local s = state_or_load()
     local set = s[category]
     if not set then
-        s[category] = { [keyword] = true }
+        s[category] = { [lang] = true }
         mark_dirty()
-    elseif not set[keyword] then
-        set[keyword] = true
+    elseif not set[lang] then
+        set[lang] = true
         mark_dirty()
     end
 end
 
---- Unsuppress a category-keyword pair, restoring automatic suggestions.
+--- Unsuppress a category/language pair, restoring automatic suggestions.
 ---
 --- Calling this on a pair that is not suppressed is a no-op. Removing the last
---- keyword from a category also removes the now-empty category entry.
+--- language from a category also removes the now-empty category entry.
 ---@param category string category name
----@param keyword string language keyword
-M.unsuppress = function(category, keyword)
-    validate(category, keyword)
+---@param lang string language (e.g. "lua", "python")
+M.unsuppress = function(category, lang)
+    validate(category, lang)
 
     local s = state_or_load()
     local set = s[category]
-    if set and set[keyword] then
-        set[keyword] = nil
+    if set and set[lang] then
+        set[lang] = nil
         if next(set) == nil then
             s[category] = nil
         end
@@ -199,7 +199,7 @@ end
 
 --- Remove the suppression data file from disk and clear in-memory state.
 ---
---- After calling this, no category-keyword pairs are suppressed. Returns
+--- After calling this, no category/language pairs are suppressed. Returns
 --- ``false`` plus the error message on unexpected unlink failures.
 ---@return boolean ok true on success
 ---@return string? err error message on failure, nil on success

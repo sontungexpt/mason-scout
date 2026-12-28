@@ -6,8 +6,9 @@ https://github.com/user-attachments/assets/427638b0-260b-47a2-bf77-5fdd8ecb5ef9
 
 ## Features
 
-- Detects missing LSP servers, formatters, linters, and DAP adapters for the buffer's filetype
+- Detects missing LSP servers, formatters, linters, and DAP adapters for the current buffer
 - Opens a tabbed UI to pick which packages to install
+- Can suppress suggestions per category/language
 
 ## Why this
 
@@ -68,8 +69,6 @@ require("mason-scout").setup({
     ui = {
         border = "rounded",
         width = 100,
-        height = 20,
-        title = "Mason",
         mappings = {
             install_selected = "<CR>",
             uninstall = "X",
@@ -85,7 +84,7 @@ require("mason-scout").setup({
             prev_match = "N",
             clear_search = "<Esc>",
             preview_scroll_down = "<C-d>",
-            preview_scroll_up = "<C-u>"
+            preview_scroll_up = "<C-u>",
         },
     },
     excluded = {
@@ -101,7 +100,12 @@ require("mason-scout").setup({
 })
 ```
 
-mason-scout watches buffers and opens the UI automatically when it finds a missing tool for an enabled category. You can also open it manually.
+mason-scout watches buffers and opens the UI automatically when it finds a missing tool for an enabled category.
+
+- LSP: checked on `FileType` / `BufReadPost` / `BufNewFile` (with retry while LSP client is initializing)
+- Formatter / Linter / DAP: checked on `BufWritePost`
+
+You can also open it manually with `:MasonScout`.
 
 ### Commands
 
@@ -112,6 +116,16 @@ mason-scout watches buffers and opens the UI automatically when it finds a missi
 | `:MasonScout unsuppress-all` | Show every suppressed suggestion again |
 
 Subcommands support `<Tab>` completion.
+
+### Highlight groups
+
+MasonScout defines these highlight groups (with `default = true`, so you can override them):
+
+| Group | Default link | Used for |
+| --- | --- | --- |
+| `MasonScoutTabActive` | `PmenuSel` | Active tab in the tab bar |
+| `MasonScoutCursor` | `CursorLine` | Current package row |
+| `MasonScoutRecommended` | `Special` | Recommended package marker (`★`) |
 
 ## Credits
 

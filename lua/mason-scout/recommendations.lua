@@ -2,7 +2,7 @@
 -- Package recommendations
 -- ============================================================================
 --
--- Curated packages indexed by normalized Mason language keyword.
+-- Curated packages indexed by normalized Mason language.
 --
 -- Each package maps to a category bitmask:
 --   language -> package name -> category mask
@@ -15,48 +15,50 @@
 -- This data is intentionally static. Registry availability, installation
 -- status, and category validation are handled elsewhere.
 
-local LSP_B       = 1
-local FORMATTER_B = 2
-local LINTER_B    = 4
-local DAP_B       = 8
-local RUNTIME_B   = 16
-local COMPILER_B  = 32
+local bit = bit or require("bit")
 
-local BITS = {
-    LSP       = LSP_B,
-    Formatter = FORMATTER_B,
-    Linter    = LINTER_B,
-    DAP       = DAP_B,
-    Runtime   = RUNTIME_B,
-    Compiler  = COMPILER_B,
+local LSP       = 1
+local FORMATTER = 2
+local LINTER    = 4
+local DAP       = 8
+local RUNTIME   = 16
+local COMPILER  = 32
+
+local CATEGORY_BIT = {
+    LSP       = LSP,
+    Formatter = FORMATTER,
+    Linter    = LINTER,
+    DAP       = DAP,
+    Runtime   = RUNTIME,
+    Compiler  = COMPILER,
 }
 
-local RECOMMENDATIONS = {}
+local catalog = {}
 
 -- ============================================================================
 -- Lua
 -- ============================================================================
 
-RECOMMENDATIONS.lua = {
-    ["lua-language-server"] = LSP_B,
-    stylua = FORMATTER_B,
-    selene = LINTER_B,
+catalog.lua = {
+    ["lua-language-server"] = LSP,
+    stylua = FORMATTER,
+    selene = LINTER,
 }
 
 -- ============================================================================
 -- Python
 -- ============================================================================
 
-RECOMMENDATIONS.python = {
+catalog.python = {
     -- Language intelligence / type checking
-    basedpyright = LSP_B,
-    pyrefly = LSP_B,
+    basedpyright = LSP,
+    pyrefly = LSP,
 
     -- Unified fast linter and formatter
-    ruff = FORMATTER_B + LINTER_B,
+    ruff = FORMATTER + LINTER,
 
     -- Debugging
-    debugpy = DAP_B,
+    debugpy = DAP,
 }
 
 -- ============================================================================
@@ -65,41 +67,41 @@ RECOMMENDATIONS.python = {
 
 local javascript_typescript = {
     -- Language intelligence
-    vtsls = LSP_B,
+    vtsls = LSP,
 
     -- Fast native Rust formatter and linter
-    oxfmt = FORMATTER_B,
-    oxlint = LINTER_B,
+    oxfmt = FORMATTER,
+    oxlint = LINTER,
 
     -- ESLint compatibility for projects relying on ESLint plugins/configuration
-    ["eslint-lsp"] = LSP_B + LINTER_B,
+    ["eslint-lsp"] = LSP + LINTER,
 
     -- Debugging
-    ["js-debug-adapter"] = DAP_B,
+    ["js-debug-adapter"] = DAP,
 }
 
-RECOMMENDATIONS.javascript = javascript_typescript
-RECOMMENDATIONS.typescript = javascript_typescript
+catalog.javascript = javascript_typescript
+catalog.typescript = javascript_typescript
 
 -- ============================================================================
 -- Vue
 -- ============================================================================
 
-RECOMMENDATIONS.vue = {
-    ["vue-language-server"] = LSP_B,
+catalog.vue = {
+    ["vue-language-server"] = LSP,
 
     -- Oxfmt's Vue support currently uses its npm distribution.
     -- Keep Prettierd as the straightforward Mason recommendation.
-    prettierd = FORMATTER_B,
+    prettierd = FORMATTER,
 }
 
 -- ============================================================================
 -- Svelte
 -- ============================================================================
 
-RECOMMENDATIONS.svelte = {
-    ["svelte-language-server"] = LSP_B,
-    prettierd = FORMATTER_B,
+catalog.svelte = {
+    ["svelte-language-server"] = LSP,
+    prettierd = FORMATTER,
 }
 
 -- ============================================================================
@@ -107,126 +109,126 @@ RECOMMENDATIONS.svelte = {
 -- ============================================================================
 
 local bash = {
-    ["bash-language-server"] = LSP_B,
-    shellcheck = LINTER_B,
-    shfmt = FORMATTER_B,
+    ["bash-language-server"] = LSP,
+    shellcheck = LINTER,
+    shfmt = FORMATTER,
 }
 
-RECOMMENDATIONS.bash = bash
+catalog.bash = bash
 
-RECOMMENDATIONS.sh = {
-    ["bash-language-server"] = LSP_B,
-    shellcheck = LINTER_B,
-    shfmt = FORMATTER_B,
+catalog.sh = {
+    ["bash-language-server"] = LSP,
+    shellcheck = LINTER,
+    shfmt = FORMATTER,
 }
 
-RECOMMENDATIONS.shell = {
-    shfmt = FORMATTER_B,
-    shellcheck = LINTER_B,
+catalog.shell = {
+    shfmt = FORMATTER,
+    shellcheck = LINTER,
 }
 
 -- ============================================================================
 -- HTML
 -- ============================================================================
 
-RECOMMENDATIONS.html = {
-    ["html-lsp"] = LSP_B,
-    ["emmet-language-server"] = LSP_B,
-    ["tailwindcss-language-server"] = LSP_B,
-    oxfmt = FORMATTER_B,
+catalog.html = {
+    ["html-lsp"] = LSP,
+    ["emmet-language-server"] = LSP,
+    ["tailwindcss-language-server"] = LSP,
+    oxfmt = FORMATTER,
 }
 
 -- ============================================================================
 -- CSS
 -- ============================================================================
 
-RECOMMENDATIONS.css = {
-    ["css-lsp"] = LSP_B,
-    ["tailwindcss-language-server"] = LSP_B,
+catalog.css = {
+    ["css-lsp"] = LSP,
+    ["tailwindcss-language-server"] = LSP,
 
-    oxfmt = FORMATTER_B,
+    oxfmt = FORMATTER,
 }
 
 -- ============================================================================
 -- JSON
 -- ============================================================================
 
-RECOMMENDATIONS.json = {
-    ["json-lsp"] = LSP_B,
+catalog.json = {
+    ["json-lsp"] = LSP,
 
-    oxfmt = FORMATTER_B,
+    oxfmt = FORMATTER,
 }
 
 -- ============================================================================
 -- YAML
 -- ============================================================================
 
-RECOMMENDATIONS.yaml = {
-    ["yaml-language-server"] = LSP_B,
+catalog.yaml = {
+    ["yaml-language-server"] = LSP,
 
-    yamllint = LINTER_B,
-    oxfmt = FORMATTER_B,
+    yamllint = LINTER,
+    oxfmt = FORMATTER,
 }
 
 -- ============================================================================
 -- TOML
 -- ============================================================================
 
-RECOMMENDATIONS.toml = {
+catalog.toml = {
     -- Primary TOML language server and formatter
-    tombi = LSP_B + FORMATTER_B,
+    tombi = LSP + FORMATTER,
 
     -- Fast general-purpose TOML formatter
-    oxfmt = FORMATTER_B,
+    oxfmt = FORMATTER,
 }
 
 -- ============================================================================
 -- Markdown
 -- ============================================================================
 
-RECOMMENDATIONS.markdown = {
-    marksman = LSP_B,
+catalog.markdown = {
+    marksman = LSP,
 
     -- Fast native Markdown linting
-    rumdl = LINTER_B,
+    rumdl = LINTER,
 
     -- Fast formatting
-    oxfmt = FORMATTER_B,
+    oxfmt = FORMATTER,
 }
 
 -- ============================================================================
 -- Java
 -- ============================================================================
 
-RECOMMENDATIONS.java = {
-    jdtls = LSP_B,
+catalog.java = {
+    jdtls = LSP,
 
-    ["java-debug-adapter"] = DAP_B,
-    ["java-test"] = DAP_B,
-    ["google-java-format"] = FORMATTER_B,
-    checkstyle = LINTER_B,
+    ["java-debug-adapter"] = DAP,
+    ["java-test"] = DAP,
+    ["google-java-format"] = FORMATTER,
+    checkstyle = LINTER,
 }
 
 -- ============================================================================
 -- Kotlin
 -- ============================================================================
 
-RECOMMENDATIONS.kotlin = {
+catalog.kotlin = {
     -- Official Kotlin language server (currently alpha)
-    ["kotlin-lsp"] = LSP_B,
+    ["kotlin-lsp"] = LSP,
 
     -- Formatting and linting
-    ktfmt = FORMATTER_B,
-    detekt = LINTER_B,
+    ktfmt = FORMATTER,
+    detekt = LINTER,
 }
 
 -- ============================================================================
 -- Rust
 -- ============================================================================
 
-RECOMMENDATIONS.rust = {
-    ["rust-analyzer"] = LSP_B,
-    codelldb = DAP_B,
+catalog.rust = {
+    ["rust-analyzer"] = LSP,
+    codelldb = DAP,
 }
 
 -- ============================================================================
@@ -234,92 +236,92 @@ RECOMMENDATIONS.rust = {
 -- ============================================================================
 
 local c_cpp = {
-    clangd = LSP_B,
-    ["clang-format"] = FORMATTER_B,
-    ["clang-tidy"] = LINTER_B,
-    codelldb = DAP_B,
+    clangd = LSP,
+    ["clang-format"] = FORMATTER,
+    ["clang-tidy"] = LINTER,
+    codelldb = DAP,
 }
 
-RECOMMENDATIONS.c = c_cpp
+catalog.c = c_cpp
 
 -- ============================================================================
 -- C++
 -- ============================================================================
 
-RECOMMENDATIONS.cpp = c_cpp
+catalog.cpp = c_cpp
 
 -- ============================================================================
 -- CMake
 -- ============================================================================
 
-RECOMMENDATIONS.cmake = {
-    neocmakelsp = LSP_B,
+catalog.cmake = {
+    neocmakelsp = LSP,
 
-    cmakelang = FORMATTER_B + LINTER_B,
+    cmakelang = FORMATTER + LINTER,
 }
 
 -- ============================================================================
 -- Zig
 -- ============================================================================
 
-RECOMMENDATIONS.zig = {
-    zls = LSP_B,
-    codelldb = DAP_B,
+catalog.zig = {
+    zls = LSP,
+    codelldb = DAP,
 }
 
 -- ============================================================================
 -- Go
 -- ============================================================================
 
-RECOMMENDATIONS.go = {
-    gopls = LSP_B,
+catalog.go = {
+    gopls = LSP,
 
-    gofumpt = FORMATTER_B,
-    goimports = FORMATTER_B,
+    gofumpt = FORMATTER,
+    goimports = FORMATTER,
 
-    ["golangci-lint"] = LINTER_B,
+    ["golangci-lint"] = LINTER,
 
-    delve = DAP_B,
+    delve = DAP,
 }
 
 -- ============================================================================
 -- C#
 -- ============================================================================
 
-RECOMMENDATIONS["c#"] = {
-    ["roslyn-language-server"] = LSP_B,
-    netcoredbg = DAP_B,
+catalog["c#"] = {
+    ["roslyn-language-server"] = LSP,
+    netcoredbg = DAP,
 }
 
 -- ============================================================================
 -- SQL
 -- ============================================================================
 
-RECOMMENDATIONS.sql = {
-    ["postgres-language-server"] = LSP_B,
+catalog.sql = {
+    ["postgres-language-server"] = LSP,
 
-    sqlfluff = FORMATTER_B + LINTER_B,
-    ["sql-formatter"] = FORMATTER_B,
-    pgformatter = FORMATTER_B,
+    sqlfluff = FORMATTER + LINTER,
+    ["sql-formatter"] = FORMATTER,
+    pgformatter = FORMATTER,
 }
 
-RECOMMENDATIONS.postgres = RECOMMENDATIONS.sql
+catalog.postgres = catalog.sql
 
 -- ============================================================================
 -- HTTP
 -- ============================================================================
 
-RECOMMENDATIONS.http = {
-    ["kulala-fmt"] = FORMATTER_B,
+catalog.http = {
+    ["kulala-fmt"] = FORMATTER,
 }
 
 -- ============================================================================
 -- XML
 -- ============================================================================
 
-RECOMMENDATIONS.xml = {
-    lemminx = LSP_B,
-    xmlformatter = FORMATTER_B,
+catalog.xml = {
+    lemminx = LSP,
+    xmlformatter = FORMATTER,
 }
 
 -- ============================================================================
@@ -329,28 +331,28 @@ RECOMMENDATIONS.xml = {
 local M = {}
 
 --- Check whether a package is recommended for a language and category.
----@param keyword string Language keyword
----@param package_name string Mason package name
----@param cat "LSP" | "DAP" | "Formatter" | "Linter" | "Runtime" | "Compiler" Package category
+---@param lang string Language (e.g. "lua", "python")
+---@param pkg_name string Mason package name
+---@param category "LSP" | "DAP" | "Formatter" | "Linter" | "Runtime" | "Compiler" Package category
 ---@return boolean
-function M.is_recommended(keyword, package_name, cat)
-    if type(keyword) ~= "string" or keyword == ""
-        or type(package_name) ~= "string" or package_name == ""
+function M.is_recommended(lang, pkg_name, category)
+    if type(lang) ~= "string" or lang == ""
+        or type(pkg_name) ~= "string" or pkg_name == ""
     then
         return false
     end
 
-    local category_bit = BITS[cat]
+    local category_bit = CATEGORY_BIT[category]
     if not category_bit then
         return false
     end
 
-    local language_recommendations = RECOMMENDATIONS[keyword:lower()]
-    if not language_recommendations then
+    local by_lang = catalog[lang:lower()]
+    if not by_lang then
         return false
     end
 
-    local mask = language_recommendations[package_name]
+    local mask = by_lang[pkg_name]
 
     return mask ~= nil and bit.band(mask, category_bit) ~= 0
 end
