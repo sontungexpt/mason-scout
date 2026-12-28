@@ -73,16 +73,16 @@ end
 -- Helpers
 -- ============================================================================
 
---- Group tools into plain package data keyed by category.
+--- Group packages into plain tab data keyed by category.
 --- A package can belong to multiple categories.
---- Only categories containing at least one tool are included.
+--- Only categories containing at least one package are included.
 ---
----@param tools Tool[] The tools to group.
----@param n integer The number of tools to group.
----@param keyword string The search keyword to filter tools.
+---@param pkgs MasonPkg[] The packages to group.
+---@param n integer The number of packages to group.
+---@param keyword string The search keyword used for recommendation matching.
 ---@return table<string, TabItem[]>
 ---@return string[]
-local function group_into_tabs(tools, n, keyword)
+local function group_into_tabs(pkgs, n, keyword)
 	local tab_pkgs, order = {}, {}
 
 	-- Nothing to group: skip the require entirely.
@@ -95,14 +95,14 @@ local function group_into_tabs(tools, n, keyword)
 	local order_n = 0
 
 	for i = 1, n do
-		local tool = tools[i]
-		local spec = tool and tool.spec
+		local pkg = pkgs[i]
+		local spec = pkg and pkg.spec
 		local categories = spec and spec.categories
 
 		if categories then
 			local name = spec.name
 			local description = spec.description or name
-			local installed = tool.installed or false
+			local installed = pkg.installed or false
 
 			for j = 1, #categories do
 				local category = categories[j]
@@ -156,8 +156,8 @@ end
 local function ui_callbacks(keyword)
 	return {
 		on_suppress = function(category) require("mason-scout.suppression").suppress(category, keyword) end,
-		on_install_selected = function(pkg_names) require("mason-scout.mason").install_packages(pkg_names) end,
-		on_uninstall = function(pkg_name, on_complete) require("mason-scout.mason").uninstall(pkg_name, on_complete) end,
+		on_install_selected = function(pkg_names, on_done) require("mason-scout.mason").install(pkg_names, on_done) end,
+		on_uninstall = function(pkg_names, on_done) require("mason-scout.mason").uninstall(pkg_names, on_done) end,
 	}
 end
 
@@ -190,19 +190,20 @@ M.scout = function()
 	---@param category string
 	---@param bufnr integer
 	---@param ft string
-	---@return boolean
+	---@return boolean missing
+	---@return boolean pending
 	local function is_missing(category, bufnr, ft)
 		local detector = require("mason-scout.detector")
 
 		if category == "LSP" then
 			return detector.missing_lsp(bufnr)
 		elseif category == "Formatter" then
-			return detector.missing_formatter(bufnr)
+			return detector.missing_formatter(bufnr), false
 		elseif category == "Linter" then
-			return detector.missing_linter(ft)
+			return detector.missing_linter(ft), false
 		end
 
-		return detector.missing_dap(bufnr)
+		return detector.missing_dap(bufnr), false
 	end
 
 	-- ========================================================================
@@ -309,7 +310,12 @@ M.scout = function()
 				old_timer:close()
 			end
 
-			timers[bufnr] = vim.defer_fn(function()
+			local timer
+			timer = vim.defer_fn(function()
+				if timers[bufnr] == timer then
+					timers[bufnr] = nil
+				end
+
 				local queued = pending[bufnr]
 
 				-- Release pending state before processing.
@@ -359,15 +365,39 @@ M.scout = function()
 					if require("mason-scout.suppression").is_suppressed(category, keyword) then goto continue end
 
 					-- Check whether the capability is missing.
-					if not is_missing(category, bufnr, ft) then goto continue end
+					local missing, pending_init = is_missing(category, bufnr, ft)
+					if pending_init then
+						-- LSP client exists but is still initializing; recheck later.
+						if not timers[bufnr] or timers[bufnr]:is_closing() then
+							local timer = vim.uv.new_timer()
+							timers[bufnr] = timer
+							timer:start(60000, 0, vim.schedule_wrap(function()
+								if timers[bufnr] == timer then
+									timers[bufnr] = nil
+								end
+								if not timer:is_closing() then
+									timer:stop()
+									timer:close()
+								end
+								if not vim.api.nvim_buf_is_loaded(bufnr) then return end
+								vim.api.nvim_exec_autocmds("FileType", {
+									group = group,
+									buffer = bufnr,
+									modeline = false,
+								})
+							end))
+						end
+						goto continue
+					end
+					if not missing then goto continue end
 
 					-- Mason lookup is shared across categories.
 					if not tab_pkgs then
-						local tools, tool_count = require("mason-scout.mason").tools_by_keywords { keyword }
+						local pkgs, pkg_count = require("mason-scout.mason").find_pkgs({ keyword })
 
-						if tool_count == 0 then return end
+						if pkg_count == 0 then return end
 
-						tab_pkgs, tab_order = group_into_tabs(tools, tool_count, keyword)
+						tab_pkgs, tab_order = group_into_tabs(pkgs, pkg_count, keyword)
 					end
 
 					-- Open the UI only when packages exist.
@@ -389,6 +419,7 @@ M.scout = function()
 					::continue::
 				end
 			end, 1500)
+			timers[bufnr] = timer
 		end,
 	})
 end
@@ -408,8 +439,8 @@ function M.open_ui()
 	local keyword = get_keyword(bufnr)
 	if not keyword then return end
 
-	local tools, tool_count = require("mason-scout.mason").tools_by_keywords { keyword }
-	local tab_pkgs, tab_order = group_into_tabs(tools, tool_count, keyword)
+	local pkgs, pkg_count = require("mason-scout.mason").find_pkgs({ keyword })
+	local tab_pkgs, tab_order = group_into_tabs(pkgs, pkg_count, keyword)
 	require("mason-scout.ui").open_tabs("mason-scout: " .. keyword, tab_pkgs, tab_order, nil, ui_callbacks(keyword))
 end
 

@@ -32,22 +32,33 @@ local INTELLIGENCE_METHODS = {
 
 --- True when no real language server is attached to the buffer.
 ---@param bufnr? integer
----@return boolean
+---@return boolean missing
+---@return boolean pending
 function M.missing_lsp(bufnr)
     -- Get all clients for the buffer including uninitialized ones
     -- Uninitialized clients are those that are waiting to connect to the server
     local clients = vim.lsp.get_clients({ _uninitialized = true, bufnr = bufnr })
+    local has_uninitialized = false
+
     for _, client in ipairs(clients) do
         if not NON_LANGUAGE_CLIENTS[client.name] then
-            for _, method in ipairs(INTELLIGENCE_METHODS) do
-                if client:supports_method(method, bufnr) then
-                    return false
+            if not client.initialized then
+                has_uninitialized = true
+            else
+                for _, method in ipairs(INTELLIGENCE_METHODS) do
+                    if client:supports_method(method, bufnr) then
+                        return false, false
+                    end
                 end
             end
         end
     end
 
-    return true
+    if has_uninitialized then
+        return false, true
+    end
+
+    return true, false
 end
 
 --- True when neither conform (if already loaded) nor an attached LSP client

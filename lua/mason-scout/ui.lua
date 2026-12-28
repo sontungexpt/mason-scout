@@ -46,9 +46,8 @@ local AUGROUP_NAME = "MasonScout_UI"
 ---@field haystack? table[]
 
 ---@class Handlers
----@field on_install_selected? fun(pkgs: string[])
----@field on_uninstall? fun(pkg_name: string)
----@field on_uninstall? fun(pkg_name: string, on_complete: fun(success: boolean))
+---@field on_install_selected? fun(pkg_names: string[], on_done?: fun(pkg_name: string, success: boolean))
+---@field on_uninstall? fun(pkg_names: string[], on_done?: fun(pkg_name: string, success: boolean))
 
 ---@class UIState
 ---@field tabs table<string, Tab>
@@ -133,14 +132,14 @@ local function win_valid()
 end
 
 --- UI section of the plugin config.
----@return ConfigUI
+---@return Config.UI
 local function ui_cfg()
     local cur = config.current
     return type(cur.ui) == "table" and cur.ui or {}
 end
 
 --- Keymap table from the config.
----@return ConfigUIMappings
+---@return Config.UI.Mappings
 local function mappings()
     local maps = ui_cfg().mappings
     return type(maps) == "table" and maps or {}
@@ -980,7 +979,7 @@ local function uninstall_cursor_item()
 
     local pkg_name = item.name
 
-    handler(pkg_name, function(success)
+    handler({ pkg_name }, function(_name, success)
         if not success then
             return
         end

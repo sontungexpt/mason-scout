@@ -1,7 +1,7 @@
 local M = {}
 
 
----@class ConfigUIMappings
+---@class Config.UI.Mappings
 ---@field install_selected string Keymap name for installing a suggestion.
 ---@field uninstall string Keymap name for installing a suggestion.
 ---@field toggle string Keymap name for toggling a suggestion.
@@ -19,15 +19,15 @@ local M = {}
 ---@field preview_scroll_up string
 
 --- UI window and keymap configuration.
----@class ConfigUI
+---@class Config.UI
 ---@field border string|table Nvim window border style (e.g. "rounded", "single", or border table).
 ---@field width integer   Window width in columns.
 ---@field height integer    Window height in rows.
 ---@field title string      Window title text.
----@field mappings ConfigUIMappings Keymap name -> keybinding for the UI buffer.
+---@field mappings Config.UI.Mappings Keymap name -> keybinding for the UI buffer.
 
 --- User-excluded filetypes and buftypes (in addition to FORCED_EXCLUDED).
----@class ConfigExcluded
+---@class Config.Excluded
 ---@field filetypes string[] Filetype names to ignore.
 ---@field buftypes string[]  Buftype names to ignore.
 
@@ -40,8 +40,8 @@ local M = {}
 
 --- Full Mason Scout configuration.
 ---@class Config
----@field ui         ConfigUI
----@field excluded   ConfigExcluded
+---@field ui         Config.UI
+---@field excluded   Config.Excluded
 ---@field detection  ConfigDetection
 
 --- Live configuration (merged defaults + user overrides).
@@ -107,13 +107,12 @@ end
 --- These are special-purpose buffers where Mason Scout should never run.
 local FORCED_EXCLUDED = {
     filetypes = {
-        TelescopePrompt = true,
-        NvimTree = true,
         help = true,
         terminal = true,
     },
     buftypes = {
         nofile = true,
+        nvimtree = true,
         nowrite = true,
         quickfix = true,
         terminal = true,

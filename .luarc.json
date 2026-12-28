@@ -17,7 +17,8 @@
         "/usr/share/nvim/runtime/lua",
         "/usr/share/nvim/runtime/lua/vim/lsp",
         "/home/stilux/.local/share/nvim/lazy/lazy.nvim/lua/lazy",
-        "/home/stilux/.config/nvim/lua/plugs/mason-scout/lua"
+        "/home/stilux/.config/nvim/lua/plugs/mason-scout/lua",
+        "/home/stilux/.local/share/nvim/lazy/mason.nvim/lua"
       ],
       "maxPreload": 10000,
       "preloadFileSize": 10000,
