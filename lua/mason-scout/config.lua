@@ -107,11 +107,27 @@ end
 --- These are special-purpose buffers where Mason Scout should never run.
 local FORCED_EXCLUDED = {
     filetypes = {
-        help = true,
+        man = true,
+        checkhealth = true,
+        lspinfo = true,
+        lazy = true,
+        mason = true,
+        oil = true,
+        ["neo-tree"] = true,
+        ["neo-tree-popup"] = true,
+        trouble = true,
         NvimTree = true,
+        alpha = true,
+        dashboard = true,
+        ministarter = true,
+        snacks_dashboard = true,
+        notify = true,
+        snacks_notif = true,
         ["mason-scout"] = true,
+        ["url-open"] = true,
     },
     buftypes = {
+        help = true,
         nofile = true,
         nowrite = true,
         quickfix = true,

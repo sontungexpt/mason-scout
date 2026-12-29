@@ -8,7 +8,7 @@ https://github.com/user-attachments/assets/427638b0-260b-47a2-bf77-5fdd8ecb5ef9
 
 - Detects missing LSP servers, formatters, linters, and DAP adapters for the current buffer
 - Opens a tabbed UI to pick which packages to install
-- Can suppress suggestions per category/language
+- Can ignore suggestions per category/language
 
 ## Why this
 
@@ -102,8 +102,8 @@ require("mason-scout").setup({
 
 mason-scout watches buffers and opens the UI automatically when it finds a missing tool for an enabled category.
 
-- LSP: checked on `FileType` / `BufReadPost` / `BufNewFile` (with retry while LSP client is initializing)
-- Formatter / Linter / DAP: checked on `BufWritePost`
+- On `BufReadPost`: checks `LSP` and `DAP` (with retry while an LSP client is initializing)
+- On `BufWritePost`: checks `Formatter` and `Linter`
 
 You can also open it manually with `:MasonScout`.
 
