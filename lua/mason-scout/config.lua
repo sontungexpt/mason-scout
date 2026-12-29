@@ -1,7 +1,11 @@
 local M = {}
 
+local vim = vim
+local api = vim.api
+local islist = vim.islist
+
 --- Live configuration (merged defaults + user overrides).
----@type Config
+---@type mason-scout.Config
 local config = {
     ui = {
         border = "rounded",
@@ -38,23 +42,65 @@ local config = {
     },
 }
 
+-- ============================================================================
+-- Configuration merging
+-- ============================================================================
+
+--- Deep-merge `user` into `base`.
+---
+--- - If `base` is `nil`, `user` is used as-is.
+--- - If types differ, `user` replaces `base`.
+--- - If both are scalars, `user` replaces `base`.
+--- - If both are arrays, `user` completely replaces `base`.
+--- - If both are maps, they are merged recursively.
+---
+--- @param base any The base value.
+--- @param user any The value to merge into `base`.
+--- @return any merged
+local function merge(base, user)
+    if base == nil then return user end
+
+    local base_type = type(base)
+    if base_type ~= type(user) then
+        return user
+    elseif base_type ~= "table" then
+        return user
+    end
+
+    --- @cast base table
+    --- @cast user table
+
+    -- Replace arrays entirely.
+    if islist(base) and islist(user) then return user end
+
+    -- Recursively merge maps.
+    for k, v in pairs(user) do
+        base[k] = merge(base[k], v)
+    end
+
+    return base
+end
+
 -- M.current is a read-only proxy over the live config table.
--- Direct writes are rejected; use config.merge() instead.
+-- Direct writes are rejected; use config.override() instead.
 M.current = setmetatable({}, {
-    __index = function(_, key)
-        return config[key]
-    end,
+    __index = config,
+    __metatable = false,
     __newindex = function()
-        error("Please use config.merge() to update the config")
+        error("Please use config.override() to update the config")
     end,
 })
 
 --- Deep-merge user options into the live config.
----@param opts? Config User configuration to merge in.
-M.merge = function(opts)
-    if opts and next(opts) then
-        config = vim.tbl_deep_extend("force", config, opts)
+---@param override? mason-scout.Config User configuration to merge in.
+M.override = function(override)
+    if override == nil then return M.current end
+
+    for k, v in pairs(override) do
+        config[k] = merge(config[k], v)
     end
+
+    return M.current
 end
 
 --- Buffers/filetypes that are always ignored, regardless of user config.
@@ -62,11 +108,11 @@ end
 local FORCED_EXCLUDED = {
     filetypes = {
         help = true,
-        terminal = true,
+        NvimTree = true,
+        ["mason-scout"] = true,
     },
     buftypes = {
         nofile = true,
-        nvimtree = true,
         nowrite = true,
         quickfix = true,
         terminal = true,
@@ -86,12 +132,12 @@ M.should_ignore = function(bufnr)
     if not excluded then return false end
 
     local opts = { buf = bufnr }
-    local bt = vim.api.nvim_get_option_value("buftype", opts)
+    local bt = api.nvim_get_option_value("buftype", opts)
     if FORCED_EXCLUDED.buftypes[bt] then
         return true
     end
 
-    local ft = vim.api.nvim_get_option_value("filetype", opts)
+    local ft = api.nvim_get_option_value("filetype", opts)
     if FORCED_EXCLUDED.filetypes[ft] then
         return true
     end

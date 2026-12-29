@@ -1,3 +1,4 @@
+---@class mason-scout.detector
 local M = {}
 
 --- Clients that attach through LSP but are tool wrappers, not language servers.
@@ -42,14 +43,14 @@ function M.missing_lsp(bufnr)
 
     for _, client in ipairs(clients) do
         if not NON_LANGUAGE_CLIENTS[client.name] then
+            for _, method in ipairs(INTELLIGENCE_METHODS) do
+                if client:supports_method(method, bufnr) then
+                    return false, false
+                end
+            end
+
             if not client.initialized then
                 has_uninitialized = true
-            else
-                for _, method in ipairs(INTELLIGENCE_METHODS) do
-                    if client:supports_method(method, bufnr) then
-                        return false, false
-                    end
-                end
             end
         end
     end

@@ -1,18 +1,31 @@
+---@class mason-scout.mason
 local M = {}
+
+--- A Mason package entry with its install state.
+---@class mason-scout.mason.Package
+---@field name string Package name.
+---@field spec RegistryPackageSpec Underlying Mason package spec.
+---@field installed boolean Whether the package is installed.
+
+--- Options for `find_pkgs()`.
+---@class mason-scout.mason.FindOpts
+---@field category? mason-scout.Category Restrict results to one Mason category.
+---@field include_deprecated? boolean Include deprecated packages. Default: false.
 
 --- Find Mason packages matching the given languages.
 ---
 --- A package matches when it declares at least one language equal to a
 --- requested language. Packages that do not declare any language are never matched.
 ---@param languages string|string[] Language id(s) to match (e.g. buffer filetype).
----@param opts? FindPkgsOpts
----@return MasonPkg[] pkgs
+---@param opts? mason-scout.mason.FindOpts
+---@return mason-scout.mason.Package[] pkgs
+---@return integer total
 M.find_pkgs = function(languages, opts)
     local wanted = {}
 
     if type(languages) == "string" then
         if languages == "" then
-            return {}
+            return {}, 0
         end
         wanted[languages:lower()] = true
     else
@@ -23,7 +36,7 @@ M.find_pkgs = function(languages, opts)
             end
         end
         if next(wanted) == nil then
-            return {}
+            return {}, 0
         end
     end
 
@@ -37,6 +50,7 @@ M.find_pkgs = function(languages, opts)
     end
 
     local matched = {}
+    local total = 0
 
     ---@type RegistryPackageSpec[]
     local specs = registry.get_all_package_specs()
@@ -71,7 +85,8 @@ M.find_pkgs = function(languages, opts)
         for j = 1, #pkg_langs do
             local pkg_lang = pkg_langs[j]:lower()
             if wanted[pkg_lang] then
-                matched[#matched + 1] = {
+                total = total + 1
+                matched[total] = {
                     name = spec.name,
                     spec = spec,
                     installed = installed[spec.name] or false,
@@ -83,7 +98,7 @@ M.find_pkgs = function(languages, opts)
         ::continue::
     end
 
-    return matched
+    return matched, total
 end
 
 --- Check whether a Mason package is installed.

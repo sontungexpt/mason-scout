@@ -1,3 +1,4 @@
+---@class mason-scout.ignores
 local M = {}
 
 local uv = vim.uv
@@ -10,10 +11,10 @@ local FILE_PATH = DATA_DIR .. "/suppressed.mpack"
 ---
 --- Absence of a category (or a language within one) means suggestions are not
 --- suppressed.
----@alias SuppressionState table<string, table<string, true>>
+---@alias (private) mason-scout.ignores.State table<string, table<string, true>>
 
 --- In-memory state, lazily loaded from disk on first use.
----@type SuppressionState?
+---@type mason-scout.ignores.State?
 local state
 
 --- Whether the in-memory state differs from what is persisted to disk.
@@ -30,7 +31,7 @@ local autosave = false
 ---
 --- A missing or empty file gives an empty map. The content is trusted, so it
 --- is decoded as is. A corrupt file raises an error; use ``reset`` to recover.
----@return SuppressionState
+---@return mason-scout.ignores.State
 local function load()
     local fd = uv.fs_open(FILE_PATH, "r", 438)
     if not fd then
@@ -88,8 +89,8 @@ M.save = save
 -- ============================================================================
 
 --- Ensure in-memory state is loaded, then return it.
----@return SuppressionState
-local function state_or_load()
+---@return mason-scout.ignores.State
+local function ensure_state()
     local s = state
     if not s then
         s = load()
@@ -106,43 +107,32 @@ local function mark_dirty()
     if not autosave then
         autosave = true
         vim.api.nvim_create_autocmd("VimLeave", {
-            group = vim.api.nvim_create_augroup("mason-scout-suppression", { clear = true }),
+            group = vim.api.nvim_create_augroup("mason-scout-ignore", { clear = true }),
             callback = save,
         })
     end
 end
 
 --- Validate a category and language.
----
---- Raises an error (reported at the caller of suppress/unsuppress) if either
---- argument is not a non-empty string.
 ---@param category string
 ---@param lang string
 local function validate(category, lang)
-    if type(category) ~= "string" or category == "" then
-        error(("mason-scout.suppress: invalid category %q"):format(tostring(category)), 3)
-    end
-    if type(lang) ~= "string" or lang == "" then
-        error(("mason-scout.suppress: invalid lang %q"):format(tostring(lang)), 3)
-    end
+	if type(category) ~= "string" or category == "" then
+		error(("invalid category: %q"):format(category), 2)
+	end
+	if type(lang) ~= "string" or lang == "" then
+		error(("invalid lang: %q"):format(lang), 2)
+	end
 end
 
 -- ============================================================================
 -- Public API
 -- ============================================================================
 
---- Return a read-only view of the suppression state.
----
---- Writing to the returned table raises an error. Its nested tables are the
---- real ones and are not protected; callers should treat them as immutable.
----@return SuppressionState
-M.state = function()
-    return setmetatable({}, {
-        __index = state_or_load(),
-        __newindex = function()
-            error("state is read-only")
-        end,
-    })
+--- Return a human-readable snapshot of the current suppression state.
+---@return string
+M.inspect = function()
+	return vim.inspect(ensure_state())
 end
 
 --- Check whether a category/language pair is suppressed.
@@ -152,8 +142,8 @@ end
 ---@param category string category name
 ---@param lang string language (e.g. "lua", "python")
 ---@return boolean true if suppressed
-M.is_suppressed = function(category, lang)
-    local set = state_or_load()[category]
+M.is_ignored = function(category, lang)
+    local set = ensure_state()[category]
     return set ~= nil and set[lang] == true
 end
 
@@ -163,10 +153,10 @@ end
 --- re-validating the inputs).
 ---@param category string category name (e.g. "LSP", "Formatter", "DAP")
 ---@param lang string language (e.g. "lua", "python")
-M.suppress = function(category, lang)
+M.add = function(category, lang)
     validate(category, lang)
 
-    local s = state_or_load()
+    local s = ensure_state()
     local set = s[category]
     if not set then
         s[category] = { [lang] = true }
@@ -183,10 +173,10 @@ end
 --- language from a category also removes the now-empty category entry.
 ---@param category string category name
 ---@param lang string language (e.g. "lua", "python")
-M.unsuppress = function(category, lang)
+M.remove = function(category, lang)
     validate(category, lang)
 
-    local s = state_or_load()
+    local s = ensure_state()
     local set = s[category]
     if set and set[lang] then
         set[lang] = nil
@@ -203,7 +193,7 @@ end
 --- ``false`` plus the error message on unexpected unlink failures.
 ---@return boolean ok true on success
 ---@return string? err error message on failure, nil on success
-M.reset = function()
+M.clear = function()
     local ok, err = uv.fs_unlink(FILE_PATH)
     if not ok and err and not err:find("ENOENT", 1, true) then
         return false, err

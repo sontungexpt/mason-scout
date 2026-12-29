@@ -43,15 +43,33 @@ local function setup_highlights()
     end
 end
 
----@class Tab
----@field items TabItem[] Rendered package rows for this category tab.
+-- ============================================================================
+-- UI (public contract)
+-- ============================================================================
+---@class mason-scout.ui.Item
+---@field name string Package name.
+---@field description string Package description.
+---@field installed boolean Whether the package is installed.
+---@field selected boolean Whether the item is selected.
+---@field recommended boolean Whether the package is recommended.
+
+---@class mason-scout.ui.Handlers
+---@field on_install? fun(pkg_names: string[], on_done?: fun(pkg_name: string, success: boolean))
+---@field on_uninstall? fun(pkg_names: string[], on_done?: fun(pkg_name: string, success: boolean))
+---@field on_suppress? fun(category: string)
+
+-- ============================================================================
+-- UI (private contract)
+-- ============================================================================
+---@class (private) mason-scout.ui.Tab
+---@field items mason-scout.ui.Item[] Rendered package rows for this category tab.
 ---@field total_selected integer Count of selected (and not installed) items in this tab.
 ---@field cursor integer Selected row index (1-based, within `items`).
 ---@field scroll integer Top visible row index (1-based) for the package list viewport.
 ---@field haystack? table[] Cached search rows ({item, text}) for case-insensitive matching.
 
----@class UIState
----@field tabs table<string, Tab> Tabs keyed by category name.
+---@class (private) mason-scout.ui.State
+---@field tabs table<string, mason-scout.ui.Tab> Tabs keyed by category name.
 ---@field tab_order string[] Stable tab display/switch order.
 ---@field current_tab string Active tab name.
 ---@field total_selected integer Total selected packages across all tabs.
@@ -63,14 +81,14 @@ end
 ---@field width integer Current window width (columns).
 ---@field height integer Current window height (rows).
 ---@field label string Window title/label prefix.
----@field handlers Handlers Caller-provided callbacks for UI actions.
+---@field handlers mason-scout.ui.Handlers Caller-provided callbacks for UI actions.
 ---@field rows integer Visible package-list row count.
 ---@field preview_rows integer Visible description-preview row count.
----@field preview_item? TabItem Item currently owning the preview scroll position.
+---@field preview_item? mason-scout.ui.Item Item currently owning the preview scroll position.
 ---@field preview_scroll integer Top visible line index (1-based) inside preview content.
 ---@field preview_cache table Weak-key cache: item -> { [width] = wrapped_lines }.
 
----@return UIState
+---@return mason-scout.ui.State
 local function new_state()
     return {
         tabs = {},
@@ -179,7 +197,7 @@ local function wrap_index(idx, n)
 end
 
 --- Return the active tab state, if any.
----@return Tab|nil
+---@return mason-scout.ui.Tab|nil
 local function current_tab()
     return state.tabs[state.current_tab]
 end
@@ -308,7 +326,7 @@ local function wrap_description(description, width)
 end
 
 --- Return wrapped preview lines for an item (cached by item+width).
----@param item TabItem Package item.
+---@param item mason-scout.ui.Item Package item.
 ---@return string[] lines Wrapped description lines.
 local function get_preview_lines(item)
     local width = math.max(1, state.width - 8)
@@ -336,7 +354,7 @@ end
 
 --- Build preview lines for the currently selected package.
 --- Resets scrolling only when the selected item changes.
----@param item TabItem
+---@param item mason-scout.ui.Item
 ---@return string[]
 local function build_preview(item)
     if state.preview_item ~= item then
@@ -538,7 +556,7 @@ end
 
 --- Render one package row (cursor, marker, recommendation, name).
 ---@param active boolean True when row is under the cursor.
----@param item TabItem Package row data.
+---@param item mason-scout.ui.Item Package row data.
 ---@return string
 local function render_row(active, item)
     local marker = item.installed and "[✓]" or (item.selected and "[x]" or "[ ]")
@@ -731,7 +749,7 @@ end
 -- ---------------------------------------------------------------------------
 
 --- Compute fuzzy matches for a tab.
----@param tab Tab
+---@param tab mason-scout.ui.Tab
 ---@param pattern string
 ---@return integer[]
 local function find_matches(tab, pattern)
@@ -778,7 +796,7 @@ local function reset_search_state()
 end
 
 --- Apply a search pattern to a tab.
----@param tab Tab
+---@param tab mason-scout.ui.Tab
 ---@param pattern string
 local function apply_search(tab, pattern)
     state.search_pattern = pattern
@@ -884,8 +902,8 @@ local function move_cursor(delta)
 end
 
 --- Set an item's selection state.
----@param tab Tab
----@param item TabItem
+---@param tab mason-scout.ui.Tab
+---@param item mason-scout.ui.Item
 ---@param value boolean
 ---@return boolean changed
 local function set_item_selected(tab, item, value)
@@ -1130,10 +1148,10 @@ end
 
 --- Create/reset UI state and open the floating window for prepared tabs.
 ---@param label string Window label.
----@param tabs table<string, Tab> Prepared tabs keyed by name.
+---@param tabs table<string, mason-scout.ui.Tab> Prepared tabs keyed by name.
 ---@param tab_order string[] Tab display order.
 ---@param initial_tab? string Preferred initial tab name.
----@param handlers? Handlers Caller callbacks.
+---@param handlers? mason-scout.ui.Handlers Caller callbacks.
 local function open_window(label, tabs, tab_order, initial_tab, handlers)
     close_ui()
 
@@ -1188,8 +1206,8 @@ end
 -- ---------------------------------------------------------------------------
 
 --- Build a Tab from raw package items (dedupe by name, recommended first).
----@param pkgs TabItem[]
----@return Tab
+---@param pkgs mason-scout.ui.Item[]
+---@return mason-scout.ui.Tab
 local function build_tab(pkgs)
     local items, recommended, regular = {}, {}, {}
     local seen = {}
@@ -1222,10 +1240,10 @@ end
 
 --- Open the package picker UI grouped by category tabs.
 ---@param label string Window label/title.
----@param tab_pkgs table<string, TabItem[]> Category -> package items.
+---@param tab_pkgs table<string, mason-scout.ui.Item[]> Category -> package items.
 ---@param tab_order string[] Category display order.
 ---@param initial_tab? string Initial active category.
----@param handlers? Handlers UI action callbacks.
+---@param handlers? mason-scout.ui.Handlers UI action callbacks.
 function M.open_tabs(label, tab_pkgs, tab_order, initial_tab, handlers)
     if type(tab_pkgs) ~= "table" or type(tab_order) ~= "table" then
         error("tab_pkgs and tab_order must be tables")

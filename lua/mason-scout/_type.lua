@@ -1,27 +1,12 @@
 --- Shared type declarations for mason-scout. No runtime logic.
 
--- ============================================================================
--- Mason
--- ============================================================================
-
----@alias MasonCategory "LSP" | "Linter" | "Formatter" | "DAP"
-
---- A Mason package entry with its install state.
----@class MasonPkg
----@field name string Package name.
----@field spec RegistryPackageSpec Underlying Mason package spec.
----@field installed boolean Whether the package is installed.
-
---- Options for `find_pkgs()`.
----@class FindPkgsOpts
----@field category? MasonCategory Restrict results to one Mason category.
----@field include_deprecated? boolean Include deprecated packages. Default: false.
+---@alias mason-scout.Category "LSP" | "Linter" | "Formatter" | "DAP"
 
 -- ============================================================================
 -- Config
 -- ============================================================================
 
----@class Config.UI.Mappings
+---@class mason-scout.Config.UI.Mappings
 ---@field install_selected string Keymap for installing selected packages.
 ---@field uninstall string Keymap for uninstalling the package under cursor.
 ---@field toggle string Keymap for toggling selection.
@@ -39,42 +24,27 @@
 ---@field preview_scroll_up string Keymap for scrolling preview up.
 
 --- UI window and keymap configuration.
----@class Config.UI
+---@class mason-scout.Config.UI
 ---@field border string|table Window border style.
 ---@field width integer Window width in columns.
 ---@field height integer Window height in rows.
 ---@field title string Window title text.
----@field mappings Config.UI.Mappings Keymap name -> keybinding.
+---@field mappings mason-scout.Config.UI.Mappings Keymap name -> keybinding.
 
 --- User-excluded filetypes and buftypes.
----@class Config.Excluded
+---@class mason-scout.Config.Excluded
 ---@field filetypes string[] Filetype names to ignore.
 ---@field buftypes string[] Buftype names to ignore.
 
 --- Automatic detection toggles per category.
----@class ConfigDetection
+---@class mason-scout.Config.Detection
 ---@field LSP boolean Suggest missing LSP servers.
 ---@field Formatter boolean Suggest missing formatters.
 ---@field Linter boolean Suggest missing linters.
 ---@field DAP boolean Suggest missing debug adapters.
 
 --- Full Mason Scout configuration.
----@class Config
----@field ui Config.UI
----@field excluded Config.Excluded
----@field detection ConfigDetection
-
--- ============================================================================
--- UI (shared contract)
--- ============================================================================
-
----@class TabItem
----@field name string Package name.
----@field description string Package description.
----@field installed boolean Whether the package is installed.
----@field selected boolean Whether the item is selected.
----@field recommended boolean Whether the package is recommended.
-
----@class Handlers
----@field on_install? fun(pkg_names: string[], on_done?: fun(pkg_name: string, success: boolean))
----@field on_uninstall? fun(pkg_names: string[], on_done?: fun(pkg_name: string, success: boolean))
+---@class mason-scout.Config
+---@field ui mason-scout.Config.UI
+---@field excluded mason-scout.Config.Excluded
+---@field detection mason-scout.Config.Detection

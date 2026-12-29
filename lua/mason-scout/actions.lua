@@ -1,0 +1,112 @@
+---@class mason-scout.actions
+local M = {}
+
+local api = vim.api
+
+--- Resolve the effective language for a buffer.
+--- Uses the buffer filetype first, then falls back to `vim.filetype.match()`.
+---@param bufnr integer Buffer handle.
+---@return string|nil lang Lowercased language name, or `nil` when unavailable.
+function M.resolve_lang(bufnr)
+	local lang = api.nvim_get_option_value("filetype", { buf = bufnr })
+	if lang == "" then
+		lang = vim.filetype.match({ filename = api.nvim_buf_get_name(bufnr) }) or ""
+	end
+	if lang == "" then return nil end
+	return lang:lower()
+end
+
+--- Build UI action callbacks for a language.
+---@param lang string Buffer language used for suppression keys.
+---@return mason-scout.ui.Handlers handlers Callback table consumed by the UI.
+function M.build_handlers(lang)
+	return {
+        on_suppress = function(category)
+            require("mason-scout.ignores").add(category, lang)
+        end,
+        on_install = function(pkgs, on_done)
+            require("mason-scout.mason").install(pkgs, on_done)
+        end,
+        on_uninstall = function(pkgs, on_done)
+            require("mason-scout.mason").uninstall(pkgs, on_done)
+        end,
+	}
+end
+
+--- Group matching Mason packages into UI tab items by category.
+--- A package may appear in multiple categories.
+---@param pkgs mason-scout.mason.Package[] Matching Mason packages.
+---@param lang string Buffer language used for recommendation lookup.
+---@param total? integer Number of packages in `pkgs` (defaults to `#pkgs`).
+---@return table<string, mason-scout.ui.Item[]> tabs Tab items keyed by category.
+---@return string[] order Sorted category display order.
+function M.build_tabs(pkgs, lang, total)
+	local tabs, order = {}, {}
+	local n = total or #pkgs
+	if n == 0 then return tabs, order end
+
+	local catalog = require("mason-scout.catalog")
+	for i = 1, n do
+		local pkg = pkgs[i]
+		local spec = pkg.spec
+		local categories = spec.categories
+		if categories then
+			for j = 1, #categories do
+				local category = categories[j]
+				local items = tabs[category]
+				if not items then
+					items = {}
+					tabs[category] = items
+					order[#order + 1] = category
+				end
+				items[#items + 1] = {
+					name = spec.name,
+					description = spec.description or spec.name,
+					installed = pkg.installed or false,
+					selected = false,
+					recommended = catalog.has(lang, spec.name, category),
+				}
+			end
+		end
+	end
+
+	table.sort(order)
+	return tabs, order
+end
+
+--- Open the Mason Scout UI for prepared tab data.
+---@param lang string Buffer language shown in the UI title/context.
+---@param tab_pkgs table<string, mason-scout.ui.Item[]> Tab items keyed by category.
+---@param tab_order string[] Category display order.
+---@param initial_tab? string Category to focus initially.
+---@return nil
+function M.show(lang, tab_pkgs, tab_order, initial_tab)
+	require("mason-scout.ui").open_tabs(
+		("mason-scout: %s"):format(lang),
+		tab_pkgs,
+		tab_order,
+		initial_tab,
+		M.build_handlers(lang)
+	)
+end
+
+--- Resolve the current buffer and open the Mason Scout UI for it.
+--- Does nothing for ignored buffers, unresolved languages, or when no packages match.
+---@return nil
+function M.open()
+	local bufnr = api.nvim_get_current_buf()
+	if require("mason-scout.config").should_ignore(bufnr) then
+		return
+	end
+
+	local lang = M.resolve_lang(bufnr)
+	if not lang then return end
+
+	local pkgs, total = require("mason-scout.mason").find_pkgs(lang)
+	if total == 0 then return end
+
+	local tab_pkgs, tab_order = M.build_tabs(pkgs, lang, total)
+	M.show(lang, tab_pkgs, tab_order)
+end
+
+return M

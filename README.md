@@ -109,11 +109,13 @@ You can also open it manually with `:MasonScout`.
 
 ### Commands
 
-| Command                      | Description                            |
-| ---------------------------- | -------------------------------------- |
-| `:MasonScout`                | Open the UI for the current buffer     |
-| `:MasonScout ui`             | Same as above                          |
-| `:MasonScout unsuppress-all` | Show every suppressed suggestion again |
+| Command                      | Description                          |
+| ---------------------------- | ------------------------------------ |
+| `:MasonScout`                | Open suggestions for the current buffer |
+| `:MasonScout open`           | Same as above                        |
+| `:MasonScout ignore`         | Show ignored suggestions             |
+| `:MasonScout ignore state`   | Same as above                        |
+| `:MasonScout ignore reset`   | Clear ignored suggestions            |
 
 Subcommands support `<Tab>` completion.
 

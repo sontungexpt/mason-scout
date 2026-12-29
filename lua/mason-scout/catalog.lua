@@ -1,5 +1,5 @@
 -- ============================================================================
--- Package recommendations
+-- Package catalog (recommended packages)
 -- ============================================================================
 --
 -- Curated packages indexed by normalized Mason language.
@@ -328,14 +328,16 @@ catalog.xml = {
 -- Module
 -- ============================================================================
 
+---@alias (private) mason-scout.catalog.Category "LSP" | "DAP" | "Formatter" | "Linter" | "Runtime" | "Compiler"
+
 local M = {}
 
 --- Check whether a package is recommended for a language and category.
 ---@param lang string Language (e.g. "lua", "python")
 ---@param pkg_name string Mason package name
----@param category "LSP" | "DAP" | "Formatter" | "Linter" | "Runtime" | "Compiler" Package category
+---@param category mason-scout.catalog.Category Package category
 ---@return boolean
-function M.is_recommended(lang, pkg_name, category)
+function M.has(lang, pkg_name, category)
     if type(lang) ~= "string" or lang == ""
         or type(pkg_name) ~= "string" or pkg_name == ""
     then
