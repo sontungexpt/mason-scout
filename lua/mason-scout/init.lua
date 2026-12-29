@@ -74,7 +74,7 @@ function M.setup(opts)
 		end,
 	})
 
-	api.nvim_create_autocmd({ "BufReadPost", "BufWritePost" }, {
+	api.nvim_create_autocmd({ "BufReadPost", "BufNewFile", "BufWritePost" }, {
 		group = api.nvim_create_augroup("mason-scout", { clear = true }),
 		callback = function(args)
 			local categories = args.event == "BufWritePost"

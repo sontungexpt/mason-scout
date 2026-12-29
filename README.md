@@ -102,7 +102,7 @@ require("mason-scout").setup({
 
 mason-scout watches buffers and opens the UI automatically when it finds a missing tool for an enabled category.
 
-- On `BufReadPost`: checks `LSP` and `DAP` (with retry while an LSP client is initializing)
+- On `BufReadPost` / `BufNewFile`: checks `LSP` and `DAP` (with retry while an LSP client is initializing)
 - On `BufWritePost`: checks `Formatter` and `Linter`
 
 You can also open it manually with `:MasonScout`.
