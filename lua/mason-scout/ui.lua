@@ -27,7 +27,7 @@ end) or vim.list_extend
 
 local NS = api.nvim_create_namespace("mason-scout-ui")
 local AUGROUP = "MasonScoutUI"
-local HEADER_LINES = 2
+local HEADER_LINES = 3 -- context + category bar + spacer
 local MIN_PREVIEW_ROWS = 2
 
 -- Forward declarations (assigned later; Lua closures capture locals by reference).
@@ -66,6 +66,7 @@ local render, build_help_lines
 ---@field width integer Window width in columns.
 ---@field height integer Window height in rows.
 ---@field title string Window title text.
+---@field subtitle string Window subtitle/context text.
 ---@field handlers mason-scout.ui.Handlers Action callbacks.
 ---@field list_rows integer Visible package list rows.
 ---@field preview_rows integer Visible preview rows.
@@ -87,6 +88,7 @@ local function new_state()
 		width = 100,
 		height = 30,
 		title = "",
+		subtitle = "",
 		handlers = {},
 		list_rows = 1,
 		preview_rows = MIN_PREVIEW_ROWS,
@@ -314,25 +316,20 @@ local function setup_highlights()
 	end
 end
 
+---Split subtitle into primary/secondary parts for display.
+---@return string|nil primary Primary context text.
+---@return string|nil secondary Secondary context text.
+local function context_parts()
+	local text = to_text(state.subtitle)
+	if text == "" then return nil, nil end
+	local a, b = text:match("^(.-)%s*·%s*(.*)$")
+	if a and b and a ~= "" and b ~= "" then return a, b end
+	return text, nil
+end
+
 ---@return table chunks Title chunks for `nvim_open_win()`.
 local function window_title()
-	local label = to_text(state.title)
-	local _, rest = label:match("^(mason%-scout):%s*(.*)$")
-	if rest and rest ~= "" then
-		local lang, reason = rest:match("^(.-)%s*·%s*(.*)$")
-		if lang and reason and reason ~= "" then
-			return {
-				{ " mason-scout ", "MasonScoutTitle" },
-				{ " " .. lang .. " ", "MasonScoutAccent" },
-				{ reason .. " ", "MasonScoutMuted" },
-			}
-		end
-		return {
-			{ " mason-scout ", "MasonScoutTitle" },
-			{ " " .. rest .. " ", "MasonScoutMuted" },
-		}
-	end
-	return { { " " .. label .. " ", "MasonScoutTitle" } }
+	return { { " mason-scout ", "MasonScoutTitle" } }
 end
 
 ---@param selected integer Selected items in active category.
@@ -389,7 +386,7 @@ local function compute_layout(max_items)
 	if state.help_open then
 		state.preview_rows = MIN_PREVIEW_ROWS
 		state.list_rows = 1
-		state.height = math.min(math.max(#build_help_lines(), target_height), available_height)
+		state.height = math.min(#build_help_lines(), available_height)
 		return
 	end
 
@@ -470,11 +467,17 @@ render = function()
 				hl_line(i, "MasonScoutMuted")
 				local hk = mappings().toggle_help or "?"
 				local s, e = l:find(hk, 1, true)
-				if s then hl_range(i, s - 1, e, "MasonScoutAccent") end
+				if s then
+					---@cast e integer
+					hl_range(i, s - 1, e, "MasonScoutAccent")
+				end
 			else
 				hl_line(i, "MasonScoutMuted")
 				local ks, ke = l:find("%S+", 3)
-				if ks then hl_range(i, ks - 1, ke, "MasonScoutAccent") end
+				if ks then
+					---@cast ke integer
+					hl_range(i, ks - 1, ke, "MasonScoutAccent")
+				end
 			end
 		end
 		api.nvim_win_set_config(state.winid, { footer = { { " Help ", "MasonScoutMuted" } }, footer_pos = "right" })
@@ -498,7 +501,11 @@ render = function()
 		footer_pos = "right",
 	})
 
-	local lines = { category_bar(), "" }
+	local primary, secondary = context_parts()
+	local ctx_text = primary and (primary .. (secondary and ("  " .. secondary) or "")) or "Packages"
+	local pad = math.max(0, math.floor((state.width - strwidth(ctx_text)) / 2))
+	local ctx = fit_text(string.rep(" ", pad) .. ctx_text, state.width)
+	local lines = { ctx, category_bar(), "" }
 	local last = math.min(cat.scroll + rows - 1, item_count)
 	for i = cat.scroll, last do
 		lines[#lines + 1] = render_row(i == cat.cursor, items[i])
@@ -544,14 +551,37 @@ render = function()
 	vim.bo[bufnr].modifiable = false
 	api.nvim_buf_clear_namespace(bufnr, NS, 0, -1)
 
-	-- Category bar
-	local bar = lines[1] or ""
+	-- Context header (line 0)
+	local ctx_line = lines[1] or ""
+	hl_line(0, "MasonScoutMuted")
+	if primary then
+		local ps, pe = ctx_line:find(primary, 1, true)
+		if ps then
+			---@cast pe integer
+			hl_range(0, ps - 1, pe, "MasonScoutAccent")
+		end
+		if secondary then
+			local ss, se = ctx_line:find(secondary, (pe or 0) + 1, true)
+			if ss then
+				---@cast se integer
+				hl_range(0, ss - 1, se, "MasonScoutMuted")
+			end
+		end
+	end
+
+	-- Category bar (line 1)
+	local bar = lines[2] or ""
 	if #state.category_order == 1 then
 		local label = " " .. (state.active_category or "") .. " "
 		local s, e = bar:find(label, 1, true)
-		if s then hl_range(0, s - 1, e, "MasonScoutSelect") else hl_line(0, "MasonScoutSelect") end
+		if s then
+			---@cast e integer
+			hl_range(1, s - 1, e, "MasonScoutSelect")
+		else
+			hl_line(1, "MasonScoutSelect")
+		end
 	else
-		hl_line(0, "MasonScoutMuted")
+		hl_line(1, "MasonScoutMuted")
 		for i = 1, #state.category_order do
 			local name = state.category_order[i]
 			if name == state.active_category then
@@ -561,7 +591,10 @@ render = function()
 					label = i .. " " .. name
 					s, e = bar:find(label, 1, true)
 				end
-				if s then hl_range(0, s - 1, e, "MasonScoutSelect") end
+				if s then
+					---@cast e integer
+					hl_range(1, s - 1, e, "MasonScoutSelect")
+				end
 				break
 			end
 		end
@@ -606,6 +639,7 @@ render = function()
 	for i = 1, #hint_keys do
 		local s, e = hint:find(hint_keys[i], from, true)
 		if s then
+			---@cast e integer
 			hl_range(hint_line, s - 1, e, "MasonScoutAccent")
 			from = e + 1
 		end
@@ -934,20 +968,19 @@ end
 -- Open
 -- ---------------------------------------------------------------------------
 
----@param title string Window title.
 ---@param categories table<string, mason-scout.ui.CategoryState> Prepared category states.
----@param category_order string[] Category display order.
----@param initial_category? string Preferred initial category.
----@param handlers? mason-scout.ui.Handlers Caller callbacks.
+---@param order string[] Category display order.
+---@param opts mason-scout.ui.OpenOpts
 ---@return nil # Opens/replaces the floating UI window.
-local function open_window(title, categories, category_order, initial_category, handlers)
+local function open_window(categories, order, opts)
 	close_ui()
 
-	state.title = to_text(title)
-	state.handlers = type(handlers) == "table" and handlers or {}
+	state.title = to_text(opts.title or "mason-scout")
+	state.subtitle = to_text(opts.subtitle)
+	state.handlers = type(opts.handlers) == "table" and opts.handlers or {}
 	state.categories = categories
-	state.category_order = category_order
-	state.active_category = (initial_category and categories[initial_category]) and initial_category or category_order[1]
+	state.category_order = order
+	state.active_category = (opts.initial_category and categories[opts.initial_category]) and opts.initial_category or order[1]
 
 	compute_layout(max_item_count())
 
@@ -1002,17 +1035,21 @@ local function build_category_state(items)
 	return { items = result, cursor = 1, scroll = 1 }
 end
 
+---@class mason-scout.ui.OpenOpts
+---@field title? string Window title.
+---@field subtitle? string Window subtitle/context text.
+---@field initial_category? string Initial active category.
+---@field handlers? mason-scout.ui.Handlers UI action callbacks.
+
 ---Open the package picker UI grouped by categories.
----@param title string Window title.
 ---@param items_by_category table<string, mason-scout.ui.Item[]> Items keyed by category.
 ---@param category_order string[] Category display order.
----@param initial_category? string Initial active category.
----@param handlers? mason-scout.ui.Handlers UI action callbacks.
----@return nil # No-op when there are no items.
-function M.open(title, items_by_category, category_order, initial_category, handlers)
+---@param opts? mason-scout.ui.OpenOpts Optional UI options.
+function M.open(items_by_category, category_order, opts)
 	if type(items_by_category) ~= "table" or type(category_order) ~= "table" then
 		error("items_by_category and category_order must be tables")
 	end
+	opts = type(opts) == "table" and opts or {}
 
 	local categories, order = {}, {}
 	for i = 1, #category_order do
@@ -1025,7 +1062,7 @@ function M.open(title, items_by_category, category_order, initial_category, hand
 	end
 	if #order == 0 then return end
 
-	open_window(title, categories, order, initial_category, handlers)
+	open_window(categories, order, opts)
 end
 
 return M

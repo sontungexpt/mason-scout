@@ -75,22 +75,20 @@ function M.build_items_by_category(pkgs, lang, total)
 end
 
 ---Open the Mason Scout UI for prepared category data.
----@param lang string Buffer language shown in the UI title/context.
+---@param lang string Buffer language shown in the UI context.
 ---@param items_by_category table<string, mason-scout.ui.Item[]> Items keyed by category.
 ---@param category_order string[] Category display order.
 ---@param initial_category? string Category to focus initially.
 ---@return nil # Opens the UI window.
 function M.show(lang, items_by_category, category_order, initial_category)
-	local title = initial_category
-		and ("mason-scout: %s · missing %s"):format(lang, initial_category)
-		or ("mason-scout: %s"):format(lang)
-	require("mason-scout.ui").open(
-		title,
-		items_by_category,
-		category_order,
-		initial_category,
-		M.build_handlers(lang)
-	)
+	require("mason-scout.ui").open(items_by_category, category_order, {
+		title = "mason-scout",
+		subtitle = initial_category
+			and ("Missing " .. initial_category .. " packages for " .. lang)
+			or ("Packages for " .. lang),
+		initial_category = initial_category,
+		handlers = M.build_handlers(lang),
+	})
 end
 
 ---Resolve the current buffer and open the Mason Scout UI for it.

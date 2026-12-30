@@ -1,10 +1,8 @@
 local actions = require("mason-scout.actions")
 local ignores = require("mason-scout.ignores")
 
-local NOTIFY_OPTS = { title = "mason-scout" }
-
 local function show_ignored()
-	vim.notify(ignores.inspect(), vim.log.levels.INFO, NOTIFY_OPTS)
+	vim.api.nvim_echo({ { ignores.inspect(), "Normal" } }, true, {})
 end
 
 return {
