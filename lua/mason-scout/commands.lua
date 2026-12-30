@@ -5,7 +5,7 @@ local function show_ignored()
 	vim.notify(ignores.inspect(), vim.log.levels.INFO, { title = "mason-scout" })
 end
 
-local commands = {
+return {
 	run = actions.open,
 	open = {
 		desc = "Open suggestions for the current buffer",
@@ -24,5 +24,3 @@ local commands = {
 		},
 	},
 }
-
-return commands

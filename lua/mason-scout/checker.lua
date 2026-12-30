@@ -7,12 +7,18 @@ local table_move = table.move
 local Config = require("mason-scout.config")
 local config = Config.current
 
+
+--- @class (private) mason-scout.checker.LazyModule
+--- @field Detector mason-scout.detector
+--- @field Actions mason-scout.actions
+--- @field Ignores mason-scout.ignores
+--- @field Mason mason-scout.mason
 local LazyModule = setmetatable({
-	_path = {
-		Detector = "mason-scout.detector",
-		Actions = "mason-scout.actions",
-		Ignores = "mason-scout.ignores",
-		Mason = "mason-scout.mason",
+    _path = {
+        Detector = "mason-scout.detector",
+        Actions = "mason-scout.actions",
+        Ignores = "mason-scout.ignores",
+        Mason = "mason-scout.mason",
 	},
 }, {
 	__index = function(t, k)
@@ -24,10 +30,8 @@ local LazyModule = setmetatable({
 	end,
 })
 
-
 local DEBOUNCE_MS = 1500
 local LSP_RETRY_MS = 60000
-
 
 -- ============================================================================
 -- State

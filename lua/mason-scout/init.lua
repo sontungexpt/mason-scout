@@ -13,34 +13,17 @@ function M.setup(opts)
 		local commands = require("mason-scout.commands")
 		local args = vim.split(cmd.args, "%s+", { trimempty = true })
 
-		local node = commands
+		local node = commands --[[@as table<string, any>]]
 		for i = 1, #args do
-			local next_node = node[args[i]]
-			if type(next_node) ~= "table" then
-				local lines = { ("Unknown subcommand '%s'. Available:"):format(table.concat(args, " ", 1, i)) }
-				for name, child in pairs(node) do
-					if type(child) == "table" and name ~= "desc" and name ~= "run" then
-						lines[#lines + 1] = ("  %s  %s"):format(name, child.desc or "")
-					end
-				end
-				require("mason-scout.logger").warn(table.concat(lines, "\n"))
-				return
-			end
-			node = next_node
+			node = node[args[i]]
+			if type(node) ~= "table" then break end
 		end
 
-		if type(node.run) == "function" then
+		if type(node) == "table" and type(node.run) == "function" then
 			node.run()
-			return
+		else
+			error(("Unknown command: :MasonScout %s"):format(table.concat(args, " ")))
 		end
-
-		local lines = { ("Usage: :MasonScout %s <%s>"):format(table.concat(args, " "), "subcommand") }
-		for name, child in pairs(node) do
-			if type(child) == "table" and name ~= "desc" and name ~= "run" then
-				lines[#lines + 1] = ("  %s  %s"):format(name, child.desc or "")
-			end
-		end
-		require("mason-scout.logger").warn(table.concat(lines, "\n"))
 	end, {
 		nargs = "*",
 		desc = "Mason Scout",
@@ -50,27 +33,22 @@ function M.setup(opts)
 			local parts = vim.split(cmdline, "%s+", { trimempty = true })
 			local trailing_space = cmdline:match("%s$") ~= nil
 
-			local node = commands
-			local depth = #parts
-			if depth ~= 0 then
-				local limit = (trailing_space and depth) or (depth - 1)
-				for i = 2, limit do
-					local next_node = node[parts[i]]
-					if type(next_node) ~= "table" then
-						return {}
-					end
-					node = next_node
-				end
+			local node = commands --[[@as table<string, any>]]
+			local limit = (trailing_space and #parts) or (#parts - 1)
+			for i = 2, limit do
+				local next_node = node[parts[i]]
+				if type(next_node) ~= "table" then return {} end
+				node = next_node --[[@as table<string, any>]]
 			end
 
-			local results = {}
+			local candidates = {}
 			for name, child in pairs(node) do
-				if type(child) == "table" and name ~= "desc" and name ~= "run" and vim.startswith(name, arg_lead) then
-					results[#results + 1] = name
+				if type(child) == "table" and name ~= "desc" and name ~= "run" then
+					candidates[#candidates + 1] = name
 				end
 			end
-			table.sort(results)
-			return results
+			if arg_lead == "" then return candidates end
+			return vim.fn.matchfuzzy(candidates, arg_lead)
 		end,
 	})
 
