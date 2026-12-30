@@ -9,25 +9,27 @@ local islist = vim.islist
 local config = {
     ui = {
         border = "rounded",
-        width = 100,
-        height = 20,
+        -- Width/height as screen percentage: 0 < n <= 1 (ratio) or 1 < n <= 100 (percent).
+        width = 0.8,
+        height = 0.75,
         title = "Mason",
         mappings = {
-            install_selected = "<CR>",
+            move_up = "k",
+            move_down = "j",
+            toggle_select = "<Space>",
+            install = "<CR>",
             uninstall = "X",
-            toggle = "<Space>",
-            reset = "R",
-            suppress = "S",
-            close = "q",
-            up = "k",
-            down = "j",
-            mason = "m",
+            ignore_category = "I",
+            open_mason = "m",
             search = "/",
             next_match = "n",
             prev_match = "N",
             clear_search = "<Esc>",
-            preview_scroll_down = "<C-d>",
-            preview_scroll_up = "<C-u>"
+            scroll_description_down = "<C-d>",
+            scroll_description_up = "<C-u>",
+            clear_selection = "R",
+            toggle_help = "?",
+            close = "q",
         },
     },
     excluded = {
@@ -93,14 +95,15 @@ M.current = setmetatable({}, {
 
 --- Deep-merge user options into the live config.
 ---@param override? mason-scout.Config User configuration to merge in.
-M.override = function(override)
-    if override == nil then return M.current end
+---@return mason-scout.Config
+function M.override(override)
+	if override == nil then return M.current end
 
-    for k, v in pairs(override) do
-        config[k] = merge(config[k], v)
-    end
+	for k, v in pairs(override) do
+		config[k] = merge(config[k], v)
+	end
 
-    return M.current
+	return M.current
 end
 
 --- Buffers/filetypes that are always ignored, regardless of user config.
@@ -142,24 +145,20 @@ local FORCED_EXCLUDED = {
 -- (e.g. terminal, quickfix, NvimTree), as well as any user-configured
 -- exclusions.
 ---@param bufnr integer Buffer number to check.
----@return boolean true if the buffer should be ignored.
-M.should_ignore = function(bufnr)
-    local excluded = config.excluded
-    if not excluded then return false end
+---@return boolean
+function M.should_ignore(bufnr)
+	local excluded = config.excluded
+	if not excluded then return false end
 
-    local opts = { buf = bufnr }
-    local bt = api.nvim_get_option_value("buftype", opts)
-    if FORCED_EXCLUDED.buftypes[bt] then
-        return true
-    end
+	local opts = { buf = bufnr }
+	local buftype = api.nvim_get_option_value("buftype", opts)
+	if FORCED_EXCLUDED.buftypes[buftype] then return true end
 
-    local ft = api.nvim_get_option_value("filetype", opts)
-    if FORCED_EXCLUDED.filetypes[ft] then
-        return true
-    end
+	local filetype = api.nvim_get_option_value("filetype", opts)
+	if FORCED_EXCLUDED.filetypes[filetype] then return true end
 
-    return vim.list_contains(excluded.filetypes or {}, ft)
-        or vim.list_contains(excluded.buftypes or {}, bt)
+	return vim.list_contains(excluded.filetypes or {}, filetype)
+		or vim.list_contains(excluded.buftypes or {}, buftype)
 end
 
 return M

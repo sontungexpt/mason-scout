@@ -20,7 +20,7 @@ local M = {}
 ---@param opts? mason-scout.mason.FindOpts
 ---@return mason-scout.mason.Package[] pkgs
 ---@return integer total
-M.find_pkgs = function(languages, opts)
+function M.find_pkgs(languages, opts)
     local wanted = {}
 
     if type(languages) == "string" then
@@ -104,7 +104,7 @@ end
 --- Check whether a Mason package is installed.
 ---@param pkg_name string Package name.
 ---@return boolean installed
-M.is_installed = function(pkg_name)
+function M.is_installed(pkg_name)
     if not pkg_name or pkg_name == "" then
         return false
     end
@@ -117,91 +117,89 @@ end
 --- Already-installed, unknown, or in-progress packages are skipped.
 --- One failing package does not abort the rest of the batch.
 ---@param pkg_names string|string[] Package name(s) to install.
----@param on_done? fun(pkg_name: string, success: boolean) Called for each package when its operation completes.
-M.install = function(pkg_names, on_done)
-    if type(pkg_names) == "string" then
-        pkg_names = { pkg_names }
-    end
+---@param on_done? fun(pkg_name: string, success: boolean) Called once per requested package after its install attempt finishes.
+---@return nil
+function M.install(pkg_names, on_done)
+	local registry = require("mason-registry")
+	local logger = require("mason-scout.logger")
 
-    local registry = require("mason-registry")
-    local logger = require("mason-scout.logger")
+	---@type string[]
+	local names = type(pkg_names) == "table" and pkg_names or { pkg_names }
 
-    registry.refresh(vim.schedule_wrap(function()
-        local seen = {}
+	registry.refresh(vim.schedule_wrap(function()
+		---@type table<string, boolean>
+		local seen = {}
 
-        for i = 1, #pkg_names do
-            local pkg_name = pkg_names[i]
-            if not seen[pkg_name] then
-                seen[pkg_name] = true
+		for i = 1, #names do
+			local pkg_name = names[i]
+			if type(pkg_name) == "string" and pkg_name ~= "" and not seen[pkg_name] then
+				seen[pkg_name] = true
 
-                if not registry.has_package(pkg_name) then
-                    logger.warn(("Package %s not found in Mason registry."):format(pkg_name))
-                    if on_done then on_done(pkg_name, false) end
-                elseif registry.is_installed(pkg_name) then
-                    logger.info(("%s is already installed."):format(pkg_name))
-                    if on_done then on_done(pkg_name, false) end
-                else
-                    local pkg = registry.get_package(pkg_name)
-                    if pkg:is_installing() then
-                        logger.info(("%s is already being installed."):format(pkg_name))
-                        if on_done then on_done(pkg_name, false) end
-                    else
-                        logger.info(("Installing %s..."):format(pkg_name))
-                        pkg:install({}, vim.schedule_wrap(function(success, err)
-                            if success then
-                                logger.info(("%s installed successfully."):format(pkg_name))
-                            else
-                                logger.error(("Failed to install %s: %s"):format(pkg_name, tostring(err)))
-                            end
-                            if on_done then
-                                on_done(pkg_name, success == true)
-                            end
-                        end))
-                    end
-                end
-            end
-        end
-    end))
+				if not registry.has_package(pkg_name) then
+					logger.warn(("Package %s not found in Mason registry."):format(pkg_name))
+					if on_done then on_done(pkg_name, false) end
+				elseif registry.is_installed(pkg_name) then
+					logger.info(("%s is already installed."):format(pkg_name))
+					if on_done then on_done(pkg_name, false) end
+				else
+					local pkg = registry.get_package(pkg_name)
+					if pkg:is_installing() then
+						logger.info(("%s is already being installed."):format(pkg_name))
+						if on_done then on_done(pkg_name, false) end
+					else
+						logger.info(("Installing %s..."):format(pkg_name))
+						pkg:install({}, vim.schedule_wrap(function(success, err)
+							if success then
+								logger.info(("%s installed successfully."):format(pkg_name))
+							else
+								logger.error(("Failed to install %s: %s"):format(pkg_name, tostring(err)))
+							end
+							if on_done then on_done(pkg_name, success == true) end
+						end))
+					end
+				end
+			end
+		end
+	end))
 end
 
 --- Uninstall Mason packages by name.
 ---@param pkg_names string|string[] Package name(s) to uninstall.
----@param on_done? fun(pkg_name: string, success: boolean) Called for each package when its operation completes.
-M.uninstall = function(pkg_names, on_done)
-    if type(pkg_names) == "string" then
-        pkg_names = { pkg_names }
-    end
+---@param on_done? fun(pkg_name: string, success: boolean) Called once per requested package after its uninstall attempt finishes.
+---@return nil
+function M.uninstall(pkg_names, on_done)
+	local registry = require("mason-registry")
+	local logger = require("mason-scout.logger")
 
-    local registry = require("mason-registry")
-    local logger = require("mason-scout.logger")
+	---@type string[]
+	local names = type(pkg_names) == "table" and pkg_names or { pkg_names }
 
-    for i = 1, #pkg_names do
-        local pkg_name = pkg_names[i]
-
-        if not registry.has_package(pkg_name) then
-            logger.warn(("Package %s not found in Mason registry."):format(pkg_name))
-            if on_done then on_done(pkg_name, false) end
-        elseif not registry.is_installed(pkg_name) then
-            if on_done then on_done(pkg_name, false) end
-        else
-            local pkg = registry.get_package(pkg_name)
-            if pkg:is_uninstalling() or pkg:is_installing() then
-                if on_done then on_done(pkg_name, false) end
-            else
-                logger.info(("Uninstalling %s..."):format(pkg_name))
-                pkg:uninstall({}, vim.schedule_wrap(function(success, err)
-                    if success then
-                        logger.info(("%s uninstalled successfully."):format(pkg_name))
-                    else
-                        logger.error(("Failed to uninstall %s: %s"):format(pkg_name, tostring(err)))
-                    end
-                    if on_done then
-                        on_done(pkg_name, success == true)
-                    end
-                end))
-            end
-        end
-    end
+	for i = 1, #names do
+		local pkg_name = names[i]
+		if type(pkg_name) == "string" and pkg_name ~= "" then
+			if not registry.has_package(pkg_name) then
+				logger.warn(("Package %s not found in Mason registry."):format(pkg_name))
+				if on_done then on_done(pkg_name, false) end
+			elseif not registry.is_installed(pkg_name) then
+				if on_done then on_done(pkg_name, false) end
+			else
+				local pkg = registry.get_package(pkg_name)
+				if pkg:is_uninstalling() or pkg:is_installing() then
+					if on_done then on_done(pkg_name, false) end
+				else
+					logger.info(("Uninstalling %s..."):format(pkg_name))
+					pkg:uninstall({}, vim.schedule_wrap(function(success, err)
+						if success then
+							logger.info(("%s uninstalled successfully."):format(pkg_name))
+						else
+							logger.error(("Failed to uninstall %s: %s"):format(pkg_name, tostring(err)))
+						end
+						if on_done then on_done(pkg_name, success == true) end
+					end))
+				end
+			end
+		end
+	end
 end
 
 return M

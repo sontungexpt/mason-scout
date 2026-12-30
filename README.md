@@ -7,8 +7,8 @@ https://github.com/user-attachments/assets/427638b0-260b-47a2-bf77-5fdd8ecb5ef9
 ## Features
 
 - Detects missing LSP servers, formatters, linters, and DAP adapters for the current buffer
-- Opens a tabbed UI to pick which packages to install
-- Can ignore suggestions per category/language
+- Opens a small floating picker (grouped by category) to install/select relevant packages
+- Marks recommended packages and supports search, batch selection, and ignore-per-category settings
 
 ## Why this
 
@@ -68,23 +68,26 @@ Hope you will like this plugin and find it useful!
 require("mason-scout").setup({
     ui = {
         border = "rounded",
-        width = 100,
+        -- Screen percentage: 0-1 ratio or 1-100 percent.
+        width = 0.72,
+        height = 0.75,
         mappings = {
-            install_selected = "<CR>",
+            move_up = "k",
+            move_down = "j",
+            toggle_select = "<Space>",
+            install = "<CR>",
             uninstall = "X",
-            toggle = "<Space>",
-            reset = "R",
-            suppress = "S",
-            close = "q",
-            up = "k",
-            down = "j",
-            mason = "m",
+            ignore_category = "I",
+            open_mason = "m",
             search = "/",
             next_match = "n",
             prev_match = "N",
             clear_search = "<Esc>",
-            preview_scroll_down = "<C-d>",
-            preview_scroll_up = "<C-u>",
+            scroll_description_down = "<C-d>",
+            scroll_description_up = "<C-u>",
+            clear_selection = "R",
+            toggle_help = "?",
+            close = "q",
         },
     },
     excluded = {
@@ -119,15 +122,25 @@ You can also open it manually with `:MasonScout`.
 
 Subcommands support `<Tab>` completion.
 
+### UI
+
+- Compact floating picker with category tabs (only shown when relevant).
+- Bottom hint shows core keys; press `?` for full keymap help.
+- `width`/`height` are screen ratios (`0-1`) or percentages (`1-100`).
+
 ### Highlight groups
 
-MasonScout defines these highlight groups (with `default = true`, so you can override them):
+MasonScout defines highlight groups with `default = true` (override them if you want). By default they link to Mason highlight groups:
 
 | Group | Default link | Used for |
 | --- | --- | --- |
-| `MasonScoutTabActive` | `PmenuSel` | Active tab in the tab bar |
-| `MasonScoutCursor` | `CursorLine` | Current package row |
-| `MasonScoutRecommended` | `Special` | Recommended package marker (`★`) |
+| `MasonScoutTitle` | `MasonHeader` | Window title |
+| `MasonScoutAccent` | `MasonHighlight` | Accent text / key hints |
+| `MasonScoutMuted` | `MasonMuted` | Muted/border text |
+| `MasonScoutBorder` | `MasonMuted` | Window border |
+| `MasonScoutSelect` | `MasonHighlightBlockBold` | Active category/tab |
+| `MasonScoutOk` | `MasonHighlight` | Installed marker |
+| `MasonScoutWarn` | `MasonWarning` | Selected marker |
 
 ## Credits
 

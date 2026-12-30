@@ -7,27 +7,28 @@
 -- ============================================================================
 
 ---@class mason-scout.Config.UI.Mappings
----@field install_selected string Keymap for installing selected packages.
+---@field move_up string Keymap for moving cursor up.
+---@field move_down string Keymap for moving cursor down.
+---@field toggle_select string Keymap for toggling package selection.
+---@field install string Keymap for installing selected packages.
 ---@field uninstall string Keymap for uninstalling the package under cursor.
----@field toggle string Keymap for toggling selection.
----@field reset string Keymap for resetting selections.
----@field suppress string Keymap for suppressing suggestions.
----@field close string Keymap for closing the UI.
----@field up string Keymap for moving up.
----@field down string Keymap for moving down.
----@field mason string Keymap for opening Mason UI.
----@field search string Keymap for searching.
----@field next_match string Keymap for next search match.
----@field prev_match string Keymap for previous search match.
+---@field ignore_category string Keymap for ignoring suggestions for the current category.
+---@field open_mason string Keymap for opening Mason UI.
+---@field search string Keymap for searching packages.
+---@field next_match string Keymap for jumping to next search match.
+---@field prev_match string Keymap for jumping to previous search match.
 ---@field clear_search string Keymap for clearing search.
----@field preview_scroll_down string Keymap for scrolling preview down.
----@field preview_scroll_up string Keymap for scrolling preview up.
+---@field scroll_description_down string Keymap for scrolling description down.
+---@field scroll_description_up string Keymap for scrolling description up.
+---@field clear_selection string Keymap for clearing selections.
+---@field toggle_help string Keymap for toggling keymap help.
+---@field close string Keymap for closing the UI.
 
 --- UI window and keymap configuration.
 ---@class mason-scout.Config.UI
 ---@field border string|table Window border style.
----@field width integer Window width in columns.
----@field height integer Window height in rows.
+---@field width number Window width as screen ratio (0-1) or percent (1-100).
+---@field height number Window height as screen ratio (0-1) or percent (1-100).
 ---@field title string Window title text.
 ---@field mappings mason-scout.Config.UI.Mappings Keymap name -> keybinding.
 

@@ -131,7 +131,7 @@ end
 
 --- Return a human-readable snapshot of the current suppression state.
 ---@return string
-M.inspect = function()
+function M.inspect()
 	return vim.inspect(ensure_state())
 end
 
@@ -139,68 +139,70 @@ end
 ---
 --- Invalid input (nil, non-string, empty) returns ``false`` without raising an
 --- error: such pairs can never be stored, so the lookup simply finds nothing.
----@param category string category name
----@param lang string language (e.g. "lua", "python")
----@return boolean true if suppressed
-M.is_ignored = function(category, lang)
-    local set = ensure_state()[category]
-    return set ~= nil and set[lang] == true
+---@param category string Category name.
+---@param lang string Language name (e.g. "lua", "python").
+---@return boolean
+function M.is_suppressed(category, lang)
+	local set = ensure_state()[category]
+	return set ~= nil and set[lang] == true
 end
 
 --- Suppress automatic suggestions for a category/language pair.
 ---
 --- Calling this on an already-suppressed pair is a no-op (aside from
 --- re-validating the inputs).
----@param category string category name (e.g. "LSP", "Formatter", "DAP")
----@param lang string language (e.g. "lua", "python")
-M.add = function(category, lang)
-    validate(category, lang)
+---@param category string Category name (e.g. "LSP", "Formatter", "DAP").
+---@param lang string Language name (e.g. "lua", "python").
+---@return nil
+function M.add(category, lang)
+	validate(category, lang)
 
-    local s = ensure_state()
-    local set = s[category]
-    if not set then
-        s[category] = { [lang] = true }
-        mark_dirty()
-    elseif not set[lang] then
-        set[lang] = true
-        mark_dirty()
-    end
+	local s = ensure_state()
+	local set = s[category]
+	if not set then
+		s[category] = { [lang] = true }
+		mark_dirty()
+	elseif not set[lang] then
+		set[lang] = true
+		mark_dirty()
+	end
 end
 
 --- Unsuppress a category/language pair, restoring automatic suggestions.
 ---
 --- Calling this on a pair that is not suppressed is a no-op. Removing the last
 --- language from a category also removes the now-empty category entry.
----@param category string category name
----@param lang string language (e.g. "lua", "python")
-M.remove = function(category, lang)
-    validate(category, lang)
+---@param category string Category name.
+---@param lang string Language name (e.g. "lua", "python").
+---@return nil
+function M.remove(category, lang)
+	validate(category, lang)
 
-    local s = ensure_state()
-    local set = s[category]
-    if set and set[lang] then
-        set[lang] = nil
-        if next(set) == nil then
-            s[category] = nil
-        end
-        mark_dirty()
-    end
+	local s = ensure_state()
+	local set = s[category]
+	if set and set[lang] then
+		set[lang] = nil
+		if next(set) == nil then
+			s[category] = nil
+		end
+		mark_dirty()
+	end
 end
 
 --- Remove the suppression data file from disk and clear in-memory state.
 ---
 --- After calling this, no category/language pairs are suppressed. Returns
 --- ``false`` plus the error message on unexpected unlink failures.
----@return boolean ok true on success
----@return string? err error message on failure, nil on success
-M.clear = function()
-    local ok, err = uv.fs_unlink(FILE_PATH)
-    if not ok and err and not err:find("ENOENT", 1, true) then
-        return false, err
-    end
-    state = {} -- already known to be empty, no need to read the disk again
-    dirty = false
-    return true
+---@return boolean ok
+---@return string? err
+function M.clear()
+	local ok, err = uv.fs_unlink(FILE_PATH)
+	if not ok and err and not err:find("ENOENT", 1, true) then
+		return false, err
+	end
+	state = {}
+	dirty = false
+	return true
 end
 
 return M

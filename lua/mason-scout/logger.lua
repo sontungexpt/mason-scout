@@ -1,30 +1,37 @@
 local M = {}
 
-local TITLE_OPTS = { title = "mason-scout" }
+local NOTIFY_OPTS = { title = "mason-scout" }
 
-
-M.info = function(msg)
-  vim.schedule(function()
-    vim.notify(msg, vim.log.levels.INFO, TITLE_OPTS)
-  end)
+---@param msg string Message to show.
+---@return nil # Schedules notification.
+function M.info(msg)
+	vim.schedule(function()
+		vim.notify(msg, vim.log.levels.INFO, NOTIFY_OPTS)
+	end)
 end
 
-M.warn = function(msg)
-  vim.schedule(function()
-    vim.notify(msg, vim.log.levels.WARN, TITLE_OPTS)
-  end)
+---@param msg string Message to show.
+---@return nil # Schedules notification.
+function M.warn(msg)
+	vim.schedule(function()
+		vim.notify(msg, vim.log.levels.WARN, NOTIFY_OPTS)
+	end)
 end
 
-M.error = function(msg)
-  vim.schedule(function()
-    vim.notify(msg, vim.log.levels.ERROR, TITLE_OPTS)
-  end)
+---@param msg string Message to show.
+---@return nil # Schedules notification.
+function M.error(msg)
+	vim.schedule(function()
+		vim.notify(msg, vim.log.levels.ERROR, NOTIFY_OPTS)
+	end)
 end
 
-M.debug = function(msg)
-  vim.schedule(function()
-    vim.notify(msg, vim.log.levels.DEBUG, { title = "MasonScout" })
-  end)
+---@param msg string Message to show.
+---@return nil # Schedules notification.
+function M.debug(msg)
+	vim.schedule(function()
+		vim.notify(msg, vim.log.levels.DEBUG, NOTIFY_OPTS)
+	end)
 end
 
 return M

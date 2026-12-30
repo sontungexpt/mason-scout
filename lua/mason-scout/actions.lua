@@ -33,17 +33,17 @@ function M.build_handlers(lang)
 	}
 end
 
---- Group matching Mason packages into UI tab items by category.
+--- Group matching Mason packages into UI items by category.
 --- A package may appear in multiple categories.
 ---@param pkgs mason-scout.mason.Package[] Matching Mason packages.
 ---@param lang string Buffer language used for recommendation lookup.
 ---@param total? integer Number of packages in `pkgs` (defaults to `#pkgs`).
----@return table<string, mason-scout.ui.Item[]> tabs Tab items keyed by category.
----@return string[] order Sorted category display order.
-function M.build_tabs(pkgs, lang, total)
-	local tabs, order = {}, {}
+---@return table<string, mason-scout.ui.Item[]> items_by_category Items keyed by category.
+---@return string[] category_order Sorted category display order.
+function M.build_items_by_category(pkgs, lang, total)
+	local items_by_category, category_order = {}, {}
 	local n = total or #pkgs
-	if n == 0 then return tabs, order end
+	if n == 0 then return items_by_category, category_order end
 
 	local catalog = require("mason-scout.catalog")
 	for i = 1, n do
@@ -53,11 +53,11 @@ function M.build_tabs(pkgs, lang, total)
 		if categories then
 			for j = 1, #categories do
 				local category = categories[j]
-				local items = tabs[category]
+				local items = items_by_category[category]
 				if not items then
 					items = {}
-					tabs[category] = items
-					order[#order + 1] = category
+					items_by_category[category] = items
+					category_order[#category_order + 1] = category
 				end
 				items[#items + 1] = {
 					name = spec.name,
@@ -70,29 +70,32 @@ function M.build_tabs(pkgs, lang, total)
 		end
 	end
 
-	table.sort(order)
-	return tabs, order
+	table.sort(category_order)
+	return items_by_category, category_order
 end
 
---- Open the Mason Scout UI for prepared tab data.
+---Open the Mason Scout UI for prepared category data.
 ---@param lang string Buffer language shown in the UI title/context.
----@param tab_pkgs table<string, mason-scout.ui.Item[]> Tab items keyed by category.
----@param tab_order string[] Category display order.
----@param initial_tab? string Category to focus initially.
----@return nil
-function M.show(lang, tab_pkgs, tab_order, initial_tab)
-	require("mason-scout.ui").open_tabs(
-		("mason-scout: %s"):format(lang),
-		tab_pkgs,
-		tab_order,
-		initial_tab,
+---@param items_by_category table<string, mason-scout.ui.Item[]> Items keyed by category.
+---@param category_order string[] Category display order.
+---@param initial_category? string Category to focus initially.
+---@return nil # Opens the UI window.
+function M.show(lang, items_by_category, category_order, initial_category)
+	local title = initial_category
+		and ("mason-scout: %s · missing %s"):format(lang, initial_category)
+		or ("mason-scout: %s"):format(lang)
+	require("mason-scout.ui").open(
+		title,
+		items_by_category,
+		category_order,
+		initial_category,
 		M.build_handlers(lang)
 	)
 end
 
---- Resolve the current buffer and open the Mason Scout UI for it.
---- Does nothing for ignored buffers, unresolved languages, or when no packages match.
----@return nil
+---Resolve the current buffer and open the Mason Scout UI for it.
+---Does nothing for ignored buffers, unresolved languages, or when no packages match.
+---@return nil # No-op when buffer/lang/packages are not applicable.
 function M.open()
 	local bufnr = api.nvim_get_current_buf()
 	if require("mason-scout.config").should_ignore(bufnr) then
@@ -105,8 +108,8 @@ function M.open()
 	local pkgs, total = require("mason-scout.mason").find_pkgs(lang)
 	if total == 0 then return end
 
-	local tab_pkgs, tab_order = M.build_tabs(pkgs, lang, total)
-	M.show(lang, tab_pkgs, tab_order)
+	local items_by_category, category_order = M.build_items_by_category(pkgs, lang, total)
+	M.show(lang, items_by_category, category_order)
 end
 
 return M

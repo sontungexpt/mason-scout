@@ -1,3 +1,5 @@
+local vim = vim
+
 ---@class mason-scout.detector
 local M = {}
 
@@ -97,11 +99,11 @@ local function linter_available(lint, name)
         cmd = cmd()
     end
 
-    -- Unknown cmd shape: assume available rather than report a false negative
-    if type(cmd) ~= "string" then
-        return true
-    end
-    return vim.fn.executable(cmd) == 1
+	-- Unknown cmd shape: assume available rather than report a false negative
+	if type(cmd) ~= "string" then
+		return true
+	end
+	return vim.fn.executable(cmd) == 1
 end
 
 --- True when nvim-lint is not loaded or has no usable linter for the filetype.

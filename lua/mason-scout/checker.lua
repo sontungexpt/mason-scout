@@ -183,13 +183,13 @@ local function check(bufnr, categories)
             end
         end
 
-        local tabs, tab_order, first_missing
+        local items_by_category, category_order, first_missing
 
         for i = 1, #pending_categories do
             local category = pending_categories[i]
             if config.detection and not config.detection[category] then goto continue end
             if is_seen(bufnr, lang, category) then goto continue end
-            if LazyModule.Ignores.is_ignored(category, lang) then goto continue end
+			if LazyModule.Ignores.is_suppressed(category, lang) then goto continue end
 
             local missing, pending_init = check_category(category, bufnr, ft)
             if pending_init then
@@ -198,13 +198,13 @@ local function check(bufnr, categories)
             end
             if not missing then goto continue end
 
-            if not tabs then
+            if not items_by_category then
                 local pkgs, total = LazyModule.Mason.find_pkgs(lang)
                 if total == 0 then return end
-                tabs, tab_order = LazyModule.Actions.build_tabs(pkgs, lang, total)
+                items_by_category, category_order = LazyModule.Actions.build_items_by_category(pkgs, lang, total)
             end
 
-            if tabs[category] then
+            if items_by_category[category] then
                 mark_seen(bufnr, lang, category)
                 first_missing = first_missing or category
             end
@@ -213,7 +213,7 @@ local function check(bufnr, categories)
         end
 
         if first_missing then
-            LazyModule.Actions.show(lang, tabs, tab_order, first_missing)
+            LazyModule.Actions.show(lang, items_by_category, category_order, first_missing)
         end
     end, DEBOUNCE_MS)
     state.debounce_timer = timer
