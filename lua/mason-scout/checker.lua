@@ -232,7 +232,7 @@ retry_lsp_check = function(bufnr)
         if not current or current.lsp_retry_timer ~= timer then return end
         current.lsp_retry_timer = nil
         if not api.nvim_buf_is_loaded(bufnr) then return end
-        check(bufnr, { "LSP", "DAP" })
+        check(bufnr, { "LSP" })
     end, LSP_RETRY_MS)
     state.lsp_retry_timer = timer
 end
