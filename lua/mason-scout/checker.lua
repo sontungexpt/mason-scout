@@ -189,7 +189,7 @@ local function check(bufnr, categories)
             local category = pending_categories[i]
             if config.detection and not config.detection[category] then goto continue end
             if is_seen(bufnr, lang, category) then goto continue end
-			if LazyModule.Ignores.is_suppressed(category, lang) then goto continue end
+			if LazyModule.Ignores.is_ignored(category, lang) then goto continue end
 
             local missing, pending_init = check_category(category, bufnr, ft)
             if pending_init then

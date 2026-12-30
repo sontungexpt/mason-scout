@@ -47,7 +47,7 @@ local render, build_help_lines
 ---@class mason-scout.ui.Handlers
 ---@field on_install? fun(pkg_names: string[], on_done?: fun(pkg_name: string, success: boolean)) Install selected packages.
 ---@field on_uninstall? fun(pkg_names: string[], on_done?: fun(pkg_name: string, success: boolean)) Uninstall packages.
----@field on_suppress? fun(category: string) Suppress/ignore suggestions for a category.
+---@field on_ignore_category? fun(category: string) Ignore suggestions for a category.
 
 ---@class (private) mason-scout.ui.CategoryState
 ---@field items mason-scout.ui.Item[] Package rows in this category.
@@ -710,9 +710,9 @@ local function set_all_selected(value)
 	if changed then render() end
 end
 
-local function suppress_current_category()
+local function ignore_current_category()
 	local category = state.active_category
-	local handler = state.handlers.on_suppress
+	local handler = state.handlers.on_ignore_category
 	close_ui()
 	if type(handler) == "function" then handler(category) end
 end
@@ -891,7 +891,7 @@ local function keymap_specs()
 			{ maps.prev_match, function() jump_match(-1) end, "Previous search match" },
 		} },
 		{ help = { maps.clear_search, "Clear search" }, binds = { { maps.clear_search, clear_search, "Clear search" } } },
-		{ help = { maps.ignore_category, "Ignore suggestions for this category" }, binds = { { maps.ignore_category, suppress_current_category, "Ignore category" } } },
+		{ help = { maps.ignore_category, "Ignore suggestions for this category" }, binds = { { maps.ignore_category, ignore_current_category, "Ignore category" } } },
 		{ help = { maps.open_mason, "Open Mason UI" }, binds = { { maps.open_mason, open_mason_ui, "Open Mason UI" } } },
 		{ help = { maps.scroll_description_down .. "/" .. maps.scroll_description_up, "Scroll package description" }, binds = {
 			{ maps.scroll_description_down, preview_down, "Scroll description down" },

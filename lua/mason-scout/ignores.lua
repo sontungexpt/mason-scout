@@ -21,7 +21,7 @@ local state
 local dirty = false
 
 --- Whether the VimLeave autocmd is registered (done on the first change only).
-local autosave = false
+local autosave_registered = false
 
 -- ============================================================================
 -- Disk
@@ -104,8 +104,8 @@ end
 --- that never change anything pay nothing.
 local function mark_dirty()
     dirty = true
-    if not autosave then
-        autosave = true
+    if not autosave_registered then
+        autosave_registered = true
         vim.api.nvim_create_autocmd("VimLeave", {
             group = vim.api.nvim_create_augroup("mason-scout-ignore", { clear = true }),
             callback = save,
@@ -135,14 +135,14 @@ function M.inspect()
 	return vim.inspect(ensure_state())
 end
 
---- Check whether a category/language pair is suppressed.
+---Check whether suggestions are ignored for a category/language pair.
 ---
---- Invalid input (nil, non-string, empty) returns ``false`` without raising an
---- error: such pairs can never be stored, so the lookup simply finds nothing.
+---Invalid input (nil, non-string, empty) returns `false` without raising an
+---error: such pairs can never be stored, so the lookup simply finds nothing.
 ---@param category string Category name.
 ---@param lang string Language name (e.g. "lua", "python").
----@return boolean
-function M.is_suppressed(category, lang)
+---@return boolean ignored
+function M.is_ignored(category, lang)
 	local set = ensure_state()[category]
 	return set ~= nil and set[lang] == true
 end

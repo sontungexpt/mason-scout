@@ -21,7 +21,7 @@ end
 ---@return mason-scout.ui.Handlers handlers Callback table consumed by the UI.
 function M.build_handlers(lang)
 	return {
-        on_suppress = function(category)
+        on_ignore_category = function(category)
             require("mason-scout.ignores").add(category, lang)
         end,
         on_install = function(pkgs, on_done)
