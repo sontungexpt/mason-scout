@@ -135,10 +135,9 @@ function M.inspect()
 	return vim.inspect(ensure_state())
 end
 
----Check whether suggestions are ignored for a category/language pair.
+--- Check whether suggestions are ignored for a category/language pair.
 ---
----Invalid input (nil, non-string, empty) returns `false` without raising an
----error: such pairs can never be stored, so the lookup simply finds nothing.
+--- Check whether suggestions are ignored for a category/language pair.
 ---@param category string Category name.
 ---@param lang string Language name (e.g. "lua", "python").
 ---@return boolean ignored

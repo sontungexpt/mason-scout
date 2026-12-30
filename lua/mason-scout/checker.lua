@@ -50,8 +50,9 @@ local LSP_RETRY_MS = 60000
 ---@type table<integer, mason-scout.checker.BufState>
 local buffer_states = {}
 
----@param bufnr integer
----@return mason-scout.checker.BufState
+--- Get or create per-buffer check state.
+---@param bufnr integer Buffer handle.
+---@return mason-scout.checker.BufState state Buffer state.
 local function get_state(bufnr)
     local state = buffer_states[bufnr]
     if not state then

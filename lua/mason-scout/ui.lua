@@ -1,14 +1,6 @@
--- Floating picker UI for missing Mason packages, grouped by category.
---
--- Responsibilities:
---   * Render state and collect input only; business logic lives in callers.
---   * Keep preview scroll independent from list selection.
---   * Show a help-only view (toggled by configured key) instead of inline keymaps.
-
 local M = {}
 
-local Config = require("mason-scout.config")
-local config = Config.current
+local config = require("mason-scout.config").current
 
 local api = vim.api
 local fn = vim.fn
@@ -16,7 +8,7 @@ local strwidth = api.nvim_strwidth
 local str_utfindex = vim.str_utfindex
 local str_byteindex = vim.str_byteindex
 
----Append list items from `src` into `dst` (prefers `table.move`).
+--- Append list items from `src` into `dst` (prefers `table.move`).
 ---@param dst any[] Destination list (mutated).
 ---@param src any[] Source list.
 ---@return any[] dst The destination list.
@@ -74,6 +66,7 @@ local render, build_help_lines
 ---@field preview_scroll integer 1-based preview scroll offset.
 ---@field help_open boolean Whether help-only view is active.
 
+--- Create a fresh UI state.
 ---@return mason-scout.ui.State state Fresh UI state.
 local function new_state()
 	return {
@@ -104,6 +97,7 @@ local state = new_state()
 -- Small utilities
 -- ---------------------------------------------------------------------------
 
+--- Clamp a number to an inclusive range.
 ---@param value number Input value.
 ---@param lo number Lower bound (inclusive).
 ---@param hi number Upper bound (inclusive).
@@ -112,7 +106,7 @@ local function clamp(value, lo, hi)
 	return math.max(lo, math.min(value, hi))
 end
 
----Wrap a 1-based index cyclically.
+--- Wrap a 1-based index cyclically.
 ---@param idx integer Candidate 1-based index.
 ---@param n integer Total item count (upper bound).
 ---@return integer wrapped Index in `[1, n]`.
@@ -120,6 +114,7 @@ local function wrap_index(idx, n)
 	return ((idx - 1) % n) + 1
 end
 
+--- Convert a value to single-line display text.
 ---@param value any Value to stringify.
 ---@return string text Single-line display-safe text.
 local function to_text(value)
@@ -127,7 +122,7 @@ local function to_text(value)
 	return text
 end
 
----Format a key for compact UI hints.
+--- Format a key for compact UI hints.
 ---@param key any Raw keymap value.
 ---@return string label Display label.
 local function display_key(key)
@@ -135,7 +130,7 @@ local function display_key(key)
 	return labels[key] or tostring(key or "")
 end
 
----Take first `n` UTF-32 codepoints.
+--- Take first `n` UTF-32 codepoints.
 ---@param s string Input string.
 ---@param n integer Number of codepoints to keep.
 ---@return string prefix Prefix containing at most `n` codepoints.
@@ -146,7 +141,7 @@ local function take_chars(s, n)
 	return s:sub(1, str_byteindex(s, "utf-32", n))
 end
 
----Drop first `n` UTF-32 codepoints.
+--- Drop first `n` UTF-32 codepoints.
 ---@param s string Input string.
 ---@param n integer Number of codepoints to drop.
 ---@return string suffix Remaining string after `n` codepoints.
@@ -157,7 +152,7 @@ local function drop_chars(s, n)
 	return s:sub(str_byteindex(s, "utf-32", n) + 1)
 end
 
----Truncate text to display width, appending `…` when clipped.
+--- Truncate text to display width, appending `…` when clipped.
 ---@param value string Raw text.
 ---@param width integer Maximum display width in cells.
 ---@return string fitted Text that fits within `width` cells.
@@ -171,12 +166,14 @@ local function fit_text(value, width)
 	return take_chars(value, math.max(0, width - 1)) .. "…"
 end
 
+--- Check whether the UI window/buffer are valid.
 ---@return boolean valid `true` when window and buffer are valid.
 local function is_window_valid()
 	return state.winid > 0 and api.nvim_win_is_valid(state.winid)
 		and state.bufnr > 0 and api.nvim_buf_is_valid(state.bufnr)
 end
 
+--- Get configured UI mappings.
 ---@return table mappings Keymap config table (may be empty).
 local function mappings()
 	local ui = config.ui
@@ -184,12 +181,14 @@ local function mappings()
 	return type(maps) == "table" and maps or {}
 end
 
+--- Get the active category state.
 ---@return mason-scout.ui.CategoryState|nil category Active category state, or `nil`.
 local function current_category()
 	local name = state.active_category
 	return name and state.categories[name] or nil
 end
 
+--- Count selected (not installed) items in a category.
 ---@param cat mason-scout.ui.CategoryState Category state to count.
 ---@return integer count Number of selected (not installed) items.
 local function count_selected(cat)
@@ -201,6 +200,7 @@ local function count_selected(cat)
 	return n
 end
 
+--- Count selected items across all categories.
 ---@return integer count Selected (not installed) items across all categories.
 local function total_selected()
 	local n = 0
@@ -211,6 +211,7 @@ local function total_selected()
 	return n
 end
 
+--- Get the largest category item count.
 ---@return integer max_count Largest item count across categories.
 local function max_item_count()
 	local max_n = 0
@@ -226,7 +227,8 @@ end
 -- Preview
 -- ---------------------------------------------------------------------------
 
----Wrap plain text to display width (word-wrap; hard-break long tokens).
+--- Wrap text to a display width.
+--- Wrap plain text to display width (word-wrap; hard-break long tokens).
 ---@param text string Input text.
 ---@param width integer Maximum display width in cells.
 ---@return string[] lines Wrapped display lines.
@@ -267,7 +269,8 @@ local function wrap_text(text, width)
 	return out
 end
 
----Build wrapped preview lines for `item` and clamp preview scroll.
+--- Build preview lines for the selected item.
+--- Build wrapped preview lines for `item` and clamp preview scroll.
 ---@param item mason-scout.ui.Item Selected package item.
 ---@return string[] lines Wrapped preview lines for the current viewport.
 local function build_preview(item)
@@ -283,6 +286,7 @@ local function build_preview(item)
 	return lines
 end
 
+--- Scroll the description preview.
 ---@param delta integer Line delta (positive=down, negative=up).
 ---@return nil # Rerenders only when the preview scroll changes.
 local function scroll_preview(delta)
@@ -301,6 +305,7 @@ end
 -- Window / layout
 -- ---------------------------------------------------------------------------
 
+--- Set default highlight links.
 local function setup_highlights()
 	local links = {
 		MasonScoutBorder = "MasonMuted",
@@ -316,7 +321,7 @@ local function setup_highlights()
 	end
 end
 
----Split subtitle into primary/secondary parts for display.
+--- Split subtitle into primary/secondary parts for display.
 ---@return string|nil primary Primary context text.
 ---@return string|nil secondary Secondary context text.
 local function context_parts()
@@ -327,11 +332,13 @@ local function context_parts()
 	return text, nil
 end
 
+--- Build window title chunks.
 ---@return table chunks Title chunks for `nvim_open_win()`.
 local function window_title()
 	return { { " mason-scout ", "MasonScoutTitle" } }
 end
 
+--- Build window footer chunks.
 ---@param selected integer Selected items in active category.
 ---@param count integer Total items in active category.
 ---@param total integer Selected items across all categories.
@@ -349,6 +356,7 @@ local function window_footer(selected, count, total)
 	return parts
 end
 
+--- Build floating-window config.
 ---@return vim.api.keyset.win_config config Floating window configuration.
 local function window_config()
 	return {
@@ -366,7 +374,8 @@ local function window_config()
 	}
 end
 
----Compute window/list/preview sizes for the current terminal.
+--- Compute window/list/preview layout.
+--- Compute window/list/preview sizes for the current terminal.
 ---@param max_items integer Largest item count across categories.
 ---@return nil # Updates state width/height/row counts in place.
 local function compute_layout(max_items)
@@ -398,6 +407,7 @@ local function compute_layout(max_items)
 	state.height = math.min(fixed_rows + state.list_rows + state.preview_rows, available_height)
 end
 
+--- Highlight a full line.
 ---@param line integer 0-based buffer line.
 ---@param group string Highlight group name.
 ---@return nil # Applies extmark highlight.
@@ -405,6 +415,7 @@ local function hl_line(line, group)
 	api.nvim_buf_set_extmark(state.bufnr, NS, line, 0, { end_line = line + 1, hl_group = group, hl_eol = true })
 end
 
+--- Highlight a column range.
 ---@param line integer 0-based buffer line.
 ---@param col_start integer Start column (0-based, inclusive).
 ---@param col_end integer End column (0-based, exclusive).
@@ -418,6 +429,7 @@ end
 -- Render
 -- ---------------------------------------------------------------------------
 
+--- Render one package row.
 ---@param active boolean Whether this row is under the cursor.
 ---@param item mason-scout.ui.Item Package item to render.
 ---@return string line Rendered row text.
@@ -427,6 +439,7 @@ local function render_row(active, item)
 	return fit_text(("  %s %s  %s%s"):format(active and "▸" or " ", icon, to_text(item.name), rec), state.width)
 end
 
+--- Render the category bar.
 ---@return string line Rendered category bar text.
 local function category_bar()
 	local text
@@ -652,6 +665,7 @@ end
 -- Actions
 -- ---------------------------------------------------------------------------
 
+--- Close the picker and reset state.
 local function close_ui()
 	pcall(api.nvim_del_augroup_by_name, AUGROUP) -- group may not exist
 	local win, buf = state.winid, state.bufnr
@@ -660,6 +674,7 @@ local function close_ui()
 	if buf > 0 and api.nvim_buf_is_valid(buf) then api.nvim_buf_delete(buf, { force = true }) end
 end
 
+--- Recompute layout and rerender.
 local function refresh_layout()
 	compute_layout(max_item_count())
 	if not is_window_valid() then return end
@@ -667,12 +682,14 @@ local function refresh_layout()
 	render()
 end
 
+--- Refresh layout after terminal resize.
 local function on_resize()
 	vim.schedule(function()
 		if is_window_valid() then refresh_layout() end
 	end)
 end
 
+--- Move cursor within the active list.
 ---@param delta integer Row delta (negative=up, positive=down).
 ---@return nil # Moves cursor and rerenders.
 local function move_cursor(delta)
@@ -683,6 +700,7 @@ local function move_cursor(delta)
 	render()
 end
 
+--- Set selection state for an item.
 ---@param item mason-scout.ui.Item Item to update.
 ---@param value boolean Desired selection state.
 ---@return boolean changed `true` when selection state changed.
@@ -692,12 +710,14 @@ local function set_item_selected(item, value)
 	return true
 end
 
+--- Toggle selection for the current item.
 local function toggle_selected_item()
 	local cat = current_category()
 	local item = cat and cat.items[cat.cursor]
 	if item and set_item_selected(item, not item.selected) then render() end
 end
 
+--- Set selection state for all visible items.
 ---@param value boolean Desired selection state for all selectable items.
 ---@return nil # Rerenders when any item changed.
 local function set_all_selected(value)
@@ -710,6 +730,7 @@ local function set_all_selected(value)
 	if changed then render() end
 end
 
+--- Ignore the active category and close the picker.
 local function ignore_current_category()
 	local category = state.active_category
 	local handler = state.handlers.on_ignore_category
@@ -717,6 +738,7 @@ local function ignore_current_category()
 	if type(handler) == "function" then handler(category) end
 end
 
+--- Install selected packages.
 local function install_selected()
 	local pkgs = {}
 	for i = 1, #state.category_order do
@@ -734,6 +756,7 @@ local function install_selected()
 	if #pkgs > 0 and type(handler) == "function" then handler(pkgs) end
 end
 
+--- Uninstall the current package.
 local function uninstall_current_item()
 	local cat = current_category()
 	local item = cat and cat.items[cat.cursor]
@@ -761,7 +784,8 @@ local function uninstall_current_item()
 	end)
 end
 
----Compute fuzzy matches for a category (returns item indexes).
+--- Find fuzzy-matched item indexes.
+--- Compute fuzzy matches for a category (returns item indexes).
 ---@param cat mason-scout.ui.CategoryState Category state to search.
 ---@param pattern string Search pattern (already normalized by caller).
 ---@return integer[] matches Matched 1-based item indexes in fuzzy order.
@@ -780,12 +804,14 @@ local function find_matches(cat, pattern)
 	return matches
 end
 
+--- Reset search state.
 local function reset_search()
 	state.search_pattern = ""
 	state.search_matches = {}
 	state.search_idx = 0
 end
 
+--- Apply search pattern to a category.
 ---@param cat mason-scout.ui.CategoryState Category state to search.
 ---@param pattern string Search pattern.
 ---@return nil # Updates search state and cursor.
@@ -799,6 +825,7 @@ local function apply_search(cat, pattern)
 	end
 end
 
+--- Start a search and rerender.
 ---@param pattern string Search pattern.
 ---@return nil # Applies search and rerenders.
 local function start_search(pattern)
@@ -808,6 +835,7 @@ local function start_search(pattern)
 	render()
 end
 
+--- Jump to next/previous search match.
 ---@param step integer Match step (1=next, -1=previous).
 ---@return nil # Moves to match and rerenders.
 local function jump_match(step)
@@ -819,11 +847,13 @@ local function jump_match(step)
 	render()
 end
 
+--- Clear search and rerender.
 local function clear_search()
 	reset_search()
 	render()
 end
 
+--- Prompt for a search pattern.
 local function open_search_prompt()
 	vim.ui.input({ prompt = "Search: ", default = "" }, function(input)
 		if input == nil or not is_window_valid() then return end
@@ -837,6 +867,7 @@ local function open_search_prompt()
 	end)
 end
 
+--- Switch active category.
 ---@param index integer 1-based category index.
 ---@return nil # Switches category and rerenders.
 local function switch_category(index)
@@ -852,11 +883,13 @@ local function switch_category(index)
 	render()
 end
 
+--- Open Mason UI.
 local function open_mason_ui()
 	close_ui()
 	require("mason.ui").open()
 end
 
+--- Toggle help view.
 local function toggle_help()
 	state.help_open = not state.help_open
 	refresh_layout()
@@ -866,7 +899,7 @@ end
 -- Keymaps / help
 -- ---------------------------------------------------------------------------
 
----Shared key/action specs (single source of truth for bindings and help view).
+--- Shared key/action specs (single source of truth for bindings and help view).
 ---@return {help?:{[1]:string,[2]:string}, binds:{[1]:string,[2]:string|function,[3]:string}[]}[]
 local function keymap_specs()
 	local maps = mappings()
@@ -923,6 +956,7 @@ build_help_lines = function()
 	return lines
 end
 
+--- Set buffer-local keymaps.
 local function setup_mappings()
 	local buf = state.bufnr
 	local function bind(key, rhs, desc)
@@ -950,6 +984,7 @@ local function setup_mappings()
 	end
 end
 
+--- Set UI autocmds.
 local function setup_autocmds()
 	local group = api.nvim_create_augroup(AUGROUP, { clear = true })
 	local winid = state.winid
@@ -968,6 +1003,7 @@ end
 -- Open
 -- ---------------------------------------------------------------------------
 
+--- Open/reopen the floating picker window.
 ---@param categories table<string, mason-scout.ui.CategoryState> Prepared category states.
 ---@param order string[] Category display order.
 ---@param opts mason-scout.ui.OpenOpts
@@ -1010,6 +1046,7 @@ local function open_window(categories, order, opts)
 	render()
 end
 
+--- Normalize raw items into category state.
 ---@param items mason-scout.ui.Item[] Raw package items.
 ---@return mason-scout.ui.CategoryState state Normalized category state.
 local function build_category_state(items)
@@ -1035,13 +1072,14 @@ local function build_category_state(items)
 	return { items = result, cursor = 1, scroll = 1 }
 end
 
+--- Open the package picker.
 ---@class mason-scout.ui.OpenOpts
 ---@field title? string Window title.
 ---@field subtitle? string Window subtitle/context text.
 ---@field initial_category? string Initial active category.
 ---@field handlers? mason-scout.ui.Handlers UI action callbacks.
 
----Open the package picker UI grouped by categories.
+--- Open the package picker UI grouped by categories.
 ---@param items_by_category table<string, mason-scout.ui.Item[]> Items keyed by category.
 ---@param category_order string[] Category display order.
 ---@param opts? mason-scout.ui.OpenOpts Optional UI options.

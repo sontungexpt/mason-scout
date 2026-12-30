@@ -74,7 +74,8 @@ function M.build_items_by_category(pkgs, lang, total)
 	return items_by_category, category_order
 end
 
----Open the Mason Scout UI for prepared category data.
+--- Open the Mason Scout UI for prepared category data.
+--- Open the picker for prepared category data.
 ---@param lang string Buffer language shown in the UI context.
 ---@param items_by_category table<string, mason-scout.ui.Item[]> Items keyed by category.
 ---@param category_order string[] Category display order.
@@ -91,8 +92,7 @@ function M.show(lang, items_by_category, category_order, initial_category)
 	})
 end
 
----Resolve the current buffer and open the Mason Scout UI for it.
----Does nothing for ignored buffers, unresolved languages, or when no packages match.
+--- Open the picker for the current buffer.
 ---@return nil # No-op when buffer/lang/packages are not applicable.
 function M.open()
 	local bufnr = api.nvim_get_current_buf()

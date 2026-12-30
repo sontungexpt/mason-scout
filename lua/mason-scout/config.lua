@@ -141,11 +141,9 @@ local FORCED_EXCLUDED = {
 
 --- Check if a buffer should be ignored based on excluded filetypes/buftypes.
 ---
--- Returns true for buffers with forced-excluded filetypes or buftypes
--- (e.g. terminal, quickfix, NvimTree), as well as any user-configured
--- exclusions.
+--- Check whether a buffer should be ignored by mason-scout.
 ---@param bufnr integer Buffer number to check.
----@return boolean
+---@return boolean ignored
 function M.should_ignore(bufnr)
 	local excluded = config.excluded
 	if not excluded then return false end

@@ -2,6 +2,7 @@ local M = {}
 
 local NOTIFY_OPTS = { title = "mason-scout" }
 
+--- Notify at INFO level.
 ---@param msg string Message to show.
 ---@return nil # Schedules notification.
 function M.info(msg)
@@ -10,6 +11,7 @@ function M.info(msg)
 	end)
 end
 
+--- Notify at WARN level.
 ---@param msg string Message to show.
 ---@return nil # Schedules notification.
 function M.warn(msg)
@@ -18,6 +20,7 @@ function M.warn(msg)
 	end)
 end
 
+--- Notify at ERROR level.
 ---@param msg string Message to show.
 ---@return nil # Schedules notification.
 function M.error(msg)
@@ -26,6 +29,7 @@ function M.error(msg)
 	end)
 end
 
+--- Notify at DEBUG level.
 ---@param msg string Message to show.
 ---@return nil # Schedules notification.
 function M.debug(msg)
