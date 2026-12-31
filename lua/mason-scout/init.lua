@@ -63,9 +63,4 @@ function M.setup(opts)
 	})
 end
 
---- @see mason-scout.actions.open
-function M.open()
-	return require("mason-scout.actions").open()
-end
-
 return M
